@@ -24,7 +24,7 @@ enum DIFF_LIMIT = 1024 * 1024;
 enum SVG = "image/svg+xml";
 
 /// Tabs of a repository.
-enum Tab { summary, changelog, files, refs, pulls, settings }
+enum Tab { summary, changelog, files, search, refs, pulls, settings }
 
 /// Revision being looked at.
 struct Target
@@ -169,6 +169,7 @@ Html startPage(ref const Viewer viewer, ref const Repository repo, Tab current, 
 	tab(Tab.summary, repoUrl(repo), "Summary");
 	tab(Tab.changelog, pageUrl(repo, "changelog") ~ query, "Changelog");
 	tab(Tab.files, pageUrl(repo, "files") ~ query, "Files");
+	tab(Tab.search, pageUrl(repo, "search") ~ query, "Search");
 	tab(Tab.refs, pageUrl(repo, "refs"), "Branches & Tags");
 	if (viewer.accounts)
 		tab(Tab.pulls, pageUrl(repo, "pulls"), "Pull Requests");

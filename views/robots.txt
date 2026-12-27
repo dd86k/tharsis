@@ -7,5 +7,6 @@ Disallow: /repos/*/compare
 Disallow: /repos/*/files
 Disallow: /repos/*/pulls/
 Disallow: /repos/*/raw
+Disallow: /repos/*/search
 Disallow: /repos/*/info/refs
 Disallow: /login

@@ -12,13 +12,14 @@ import tharsis.copies : Copies;
 import tharsis.finder : refuse, RepositoryFinder;
 import tharsis.git;
 import tharsis.html : encodeUrl, Html;
-import tharsis.limits : CloneSlot, VisitorLimited, VisitorLimits;
+import tharsis.limits : VisitorLimited, VisitorLimits, VisitorSlot;
 import tharsis.locks : Hold, RepositoryLocks, Use;
 import tharsis.parts;
 import tharsis.protection : Protections;
 import tharsis.pull_sync : PullSync;
 import tharsis.pulls : PullStore;
 import tharsis.pushes : Push, Pushes;
+import tharsis.search : FILE_LINES, PAGE_LINES, putFindings, Search, searchUrl;
 import tharsis.ssh : SshUrl;
 import tharsis.store : PendingRepository, RepositoryName, RepositoryStore, TRASH_DAYS;
 import tharsis.transport : isCompressed, Login, parseLogin, parseService, replyAdvertisement,
@@ -42,6 +43,9 @@ private enum DESCRIPTION_RULE = "The description has to be a short line.";
 
 /// Shown when a branch name is not acceptable.
 private enum BRANCH_RULE = "This branch name cannot be used. Try letters, digits, and dashes.";
+
+/// Shown when something cannot be searched for.
+private enum SEARCH_RULE = text("Search for a single line, with up to ", SearchText.LENGTH_MAX, " characters.");
 
 /// Shown when a form has a branch that does not exist, or none.
 private enum BRANCH_MISSING = "Choose a branch that exists.";
@@ -108,6 +112,7 @@ class Forge
 		add(repo ~ "/files", &replyFiles);
 		add(repo ~ "/raw", &replyRaw);
 		add(repo ~ "/refs", &replyRefs);
+		add(repo ~ "/search", &replySearch);
 		if (accounts)
 		{
 			add("/repos/:owner", &replyOwner);
@@ -684,6 +689,8 @@ private:
 		html.put(`</h1>`);
 		if (path.isRoot == false)
 			html.putf!`<a class="button" href="%s">History</a>`(fileUrl(repo, "changelog", target.name, path));
+		if (path.isRoot == false && entry.kind == TreeEntry.Kind.directory)
+			html.putf!`<a class="button" href="%s">Search</a>`(fileUrl(repo, "search", target.name, path));
 		putSwitcher(html, pageUrl(repo, "files"), repo.refs(), target.name, path);
 		html.put(`</div>`);
 		final switch (entry.kind)
@@ -729,6 +736,80 @@ private:
 			.addHeader("Cache-Control", "private, no-cache")
 			.addHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
 		req.reply(HTTPStatus.ok, HTTPReply.copyBuffer(content), type);
+	}
+
+	/// Reply with the lines having the "q" argument in the files at the "path" argument.
+	void replySearch(ref HTTPRequest req)
+	{
+		Viewer viewer = identify(req, accounts);
+		Repository repo = finder.find(req, viewer);
+		string title = repo.name ~ " search";
+		Nullable!Target found = findTarget(req, repo);
+		TreePath path = findPath(req);
+		if (found.isNull)
+		{
+			Html html = startPage(viewer, repo, Tab.search, null);
+			putEmpty(html, repo.headName());
+			replyPage(req, viewer, title, html);
+			return;
+		}
+
+		Target target = found.get;
+		size_t count = FILE_LINES;
+		if (path.isRoot == false && findEntry(repo, target, path).kind == TreeEntry.Kind.file)
+			count = PAGE_LINES;
+		string asked = req.query("q");
+		bool matchCase = req.query("case").length != 0;
+		Nullable!SearchText wanted = SearchText.parse(asked);
+
+		Html html = startPage(viewer, repo, Tab.search, target.name);
+		html.putf!(`<div class="panel"><h1 class="panel-title">Search</h1><form class="panel-body tools" action="%s">`~
+			`<input type="search" name="q" value="%s" maxlength="%d" aria-label="Text to find" required%s> `)(
+			pageUrl(repo, "search"), asked, SearchText.LENGTH_MAX, asked.length ? "" : " autofocus");
+		if (path.isRoot == false)
+			html.putf!`<input type="hidden" name="path" value="%s">`(path.toString());
+		html.put(`<label>in <select name="at">`);
+		putRefOptions(html, repo.refs(), target.name);
+		html.put(`</select></label> <label><input type="checkbox" name="case"`);
+		html.put(matchCase ? ` checked>` : `>`);
+		html.put(` Match case</label> <button class="button">Search</button></form>`);
+		if (path.isRoot == false)
+		{
+			html.put(`<p class="panel-body">Only in `);
+			putBreadcrumbs(html, repo, target, path);
+			html.putf!` &middot; <a href="%s">Search everywhere</a></p>`(wanted.isNull ?
+				fileUrl(repo, "search", target.name, TreePath()) :
+				searchUrl(repo, target.name, TreePath(), wanted.get, matchCase));
+		}
+		html.put(`</div>`);
+		if (wanted.isNull)
+		{
+			putNotices(html, asked.length ? SEARCH_RULE : null, null);
+			html.put(`</main>`);
+			replyPage(req, viewer, title, html, asked.length ? HTTPStatus.badRequest : HTTPStatus.ok);
+			return;
+		}
+
+		VisitorSlot slot;
+		if (viewer.account.isNull)
+			slot = limits.takeSearch(req);
+		// One more to know if there are others
+		Search search = new Search(repo.name, () => repo.grep(target.commit, wanted.get, matchCase, path, count + 1));
+		void done()
+		{
+			if (slot)
+				slot.release();
+			search.stop();
+		}
+		string content()
+		{
+			if (search.advance() == false)
+				return null;
+			putFindings(html, repo, target, search, wanted.get, matchCase, count);
+			html.put(`</main>`);
+			return html.data;
+		}
+		replyPageLater(req, viewer, title, &content, &done);
 	}
 
 	/// Reply with all branches and tags.
@@ -808,7 +889,7 @@ private:
 		string user;
 		if (findForGit(req, service, repo, user) == false)
 			return false;
-		CloneSlot slot;
+		VisitorSlot slot;
 		if (user is null)
 		{
 			limits.count(req);

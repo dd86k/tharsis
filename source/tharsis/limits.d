@@ -17,6 +17,8 @@ import tharsis.web : identify;
 enum uint VISITOR_RATE = 120;
 /// Clones each visitor can have running, out of those the server does at once.
 private enum size_t CLONES_MAX = 8;
+/// Searches each visitor can have running.
+private enum size_t SEARCHES_MAX = 2;
 
 /// What visitors can do.
 struct LimitRules
@@ -76,26 +78,15 @@ final class VisitorLimits
 	}
 
 	/// Start a clone for a visitor. Throws VisitorLimited if they have too many.
-	CloneSlot takeClone(ref HTTPRequest req)
-	{
-		string visitor = visitorOf(req);
-		if (visitor)
-		{
-			bool full;
-			synchronized (this)
-			{
-				full = clones.get(visitor, 0) >= CLONES_MAX;
-				if (full == false)
-					clones[visitor]++;
-			}
-			if (full)
-				refuse(req, 10, text("Visitors can run ", CLONES_MAX, " clones at once, "~
-					"and this address already does. Try again when one is done."));
-		}
-		return new CloneSlot(this, visitor);
-	}
+	VisitorSlot takeClone(ref HTTPRequest req) { return take(req, Work.clone); }
+
+	/// Start a search for a visitor. Throws VisitorLimited if they have too many.
+	VisitorSlot takeSearch(ref HTTPRequest req) { return take(req, Work.search); }
 
 private:
+	/// What goes on after a request came in.
+	enum Work { clone, search }
+
 	/// What a visitor used up.
 	static struct Usage
 	{
@@ -111,8 +102,8 @@ private:
 	Duration step;
 	/// By address, of visitors that do not have everything available
 	Usage[string] used;
-	/// Running clones by address
-	size_t[string] clones;
+	/// What is running by address, for each kind of work
+	size_t[string][Work.max + 1] running;
 	/// When used was last looked through for those to forget
 	MonoTime swept;
 	/// True once a problem with the header was logged
@@ -123,6 +114,27 @@ private:
 	{
 		req.addHeader("Retry-After", text(delay));
 		throw new VisitorLimited(accounts ? message ~ " There is no such limit when logged in." : message);
+	}
+
+	/// Start some work for a visitor. Throws VisitorLimited if they have too much of it.
+	VisitorSlot take(ref HTTPRequest req, Work work)
+	{
+		string visitor = visitorOf(req);
+		if (visitor)
+		{
+			size_t most = work == Work.clone ? CLONES_MAX : SEARCHES_MAX;
+			bool full;
+			synchronized (this)
+			{
+				full = running[work].get(visitor, 0) >= most;
+				if (full == false)
+					running[work][visitor]++;
+			}
+			if (full)
+				refuse(req, 10, text("Visitors can run ", most, work == Work.clone ? " clones" : " searches",
+					" at once, and this address already does. Try again when one is done."));
+		}
+		return new VisitorSlot(this, visitor, work);
 	}
 
 	/// Use one request. Time to wait if there is none, or else zero.
@@ -160,12 +172,12 @@ private:
 		return wait;
 	}
 
-	/// End a clone of a visitor.
-	void endClone(string visitor)
+	/// End some work of a visitor.
+	void end(string visitor, Work work)
 	{
 		synchronized (this)
-			if (--clones[visitor] == 0)
-				clones.remove(visitor);
+			if (--running[work][visitor] == 0)
+				running[work].remove(visitor);
 	}
 
 	/// Address of who sent a request, or null if there are no limits. Those of unknown
@@ -187,24 +199,26 @@ private:
 	}
 }
 
-/// Clone of a visitor, until released.
-final class CloneSlot
+/// Clone or search of a visitor, until released.
+final class VisitorSlot
 {
 	private VisitorLimits limits;
 	private string visitor;
+	private VisitorLimits.Work work;
 	private shared bool released;
 
-	private this(VisitorLimits limits, string visitor)
+	private this(VisitorLimits limits, string visitor, VisitorLimits.Work work)
 	{
 		this.limits = limits;
 		this.visitor = visitor;
+		this.work = work;
 	}
 
 	/// End it. Does nothing if it did already.
 	void release()
 	{
 		if (visitor && cas(&released, false, true))
-			limits.endClone(visitor);
+			limits.end(visitor, work);
 	}
 }
 

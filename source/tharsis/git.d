@@ -72,6 +72,41 @@ struct RevisionName
 	string toString() const { return name; }
 }
 
+/// Text to look for in files. Never empty.
+struct SearchText
+{
+	/// Longest text, in bytes.
+	enum size_t LENGTH_MAX = 200;
+
+	private string line;
+
+	/// Take text as it is, or null if it is blank, too long, or not a single line.
+	static Nullable!SearchText parse(string text)
+	{
+		if (text.length > LENGTH_MAX)
+			return Nullable!SearchText();
+		bool blank = true;
+		foreach (char c; text)
+		{
+			if (c == '\n' || c == '\r' || c == '\0')
+				return Nullable!SearchText();
+			if (c != ' ' && c != '\t')
+				blank = false;
+		}
+		return blank ? Nullable!SearchText() : nullable(SearchText(text));
+	}
+
+	///
+	string toString() const { return line; }
+}
+unittest
+{
+	foreach (string good; ["a", " a ", "\ta", "-e", "caf\xe9"])
+		assert(SearchText.parse(good).get.toString() == good);
+	foreach (string bad; [null, " ", "\t ", "a\nb", "a\r", "a\0", new string(201)])
+		assert(SearchText.parse(bad).isNull, bad);
+}
+
 /// Branch name that is also safe to paste in a shell.
 struct BranchName
 {
@@ -265,6 +300,21 @@ struct TreeEntry
 	/// Bytes, 0 for directories and submodules.
 	ulong size;
 	string name;
+}
+
+/// Line of a file having what was searched for.
+struct Match
+{
+	/// Line number, from 1.
+	size_t line;
+	string text;
+}
+
+/// Lines found in a file.
+struct FileMatches
+{
+	string path;
+	Match[] lines;
 }
 
 /// Changed line counts for a file.
@@ -704,6 +754,22 @@ struct Repository
 	string blob(ObjectId id) const
 	{
 		return run(["cat-file", "blob", id.toString()]);
+	}
+
+	/// Start looking for text in the files of a commit at path, or anywhere for the root.
+	/// Gives up to count lines of each, for parseMatches. Leaves out binary files. Only
+	/// ignores the case of ASCII letters. The process ends with 1 if there is nothing.
+	ProcessStream grep(ObjectId commit, SearchText text, bool matchCase, TreePath path, size_t count) const
+	{
+		string[] args = ["grep", "--threads=4", "--fixed-strings", "-I", "-z", "--line-number", "--full-name",
+			"--max-count=" ~ count.to!string, "--no-column", "--no-color", "--no-textconv",
+			"--no-recurse-submodules"];
+		if (matchCase == false)
+			args ~= "--ignore-case";
+		args ~= ["-e", text.toString(), commit.toString(), "--"];
+		if (path.isRoot == false)
+			args ~= path.toString();
+		return start(command(args), inputOf(null), environment());
 	}
 
 	/// Line counts for files changed in span.
@@ -1150,6 +1216,35 @@ unittest
 	text = "a/";
 	assert(cut(text, '/') == "a");
 	assert(text !is null && text.length == 0);
+}
+
+/// Lines from what Repository.grep gives, "commit:path\0line\0text\n" each. The last one can
+/// be cut short.
+FileMatches[] parseMatches(string text)
+{
+	FileMatches[] files;
+	while (text.length)
+	{
+		string path = cut(text, '\0');
+		string number = cut(text, '\0');
+		if (text is null)
+			break;
+		cut(path, ':');
+		if (files.length == 0 || files[$ - 1].path != path)
+			files ~= FileMatches(path);
+		files[$ - 1].lines ~= Match(number.to!size_t, cut(text, '\n'));
+	}
+	return files;
+}
+unittest
+{
+	assert(parseMatches(null) is null);
+	string output = "12ab:a:b\0" ~ "1\0one\n12ab:a:b\0" ~ "20\0\n12ab:c\nd\0" ~ "3\0x\0y\n";
+	FileMatches[] all = [FileMatches("a:b", [Match(1, "one"), Match(20, "")]), FileMatches("c\nd", [Match(3, "x\0y")])];
+	assert(parseMatches(output) == all);
+	assert(parseMatches(output[0 .. $ - 3])[1] == FileMatches("c\nd", [Match(3, "x")]));
+	foreach (string partial; ["12", "12ab:e", "12ab:e\0", "12ab:e\0" ~ "4"])
+		assert(parseMatches(output ~ partial) == all, partial);
 }
 
 private:

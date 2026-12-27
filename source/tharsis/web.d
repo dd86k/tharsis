@@ -1,6 +1,7 @@
 /// What pages have in common: who is asking, forms, and replies.
 module tharsis.web;
 
+import std.string : representation;
 import std.typecons : Nullable, nullable;
 import ddhttpd;
 import tharsis.accounts : Account, AccountStore, SESSION_SECONDS;
@@ -47,7 +48,7 @@ class LoginRequired : Exception
 		{
 			next = encodeUrl(req.path);
 			char separator = '?';
-			foreach (string key; ["at", "path", "page", "from", "into", "state", "on"])
+			foreach (string key; ["at", "path", "page", "from", "into", "state", "on", "q", "case"])
 				if (string value = req.query(key))
 				{
 					next ~= separator ~ key ~ "=" ~ encodeUrl(value);
@@ -241,14 +242,54 @@ void putNotices(ref Html html, string error, string message)
 void replyPage(ref HTTPRequest req, ref const Viewer viewer, string title, ref Html html,
 	int status = HTTPStatus.ok)
 {
-	string page = renderPage(title ~ " - Tharsis", renderMenu(viewer), html.data);
-	req.addHeader("Content-Security-Policy",
-		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-		.addHeader("Cache-Control", "private, no-cache");
+	string page = renderPage(title ~ TITLE_END, renderMenu(viewer), html.data);
+	addPageHeaders(req);
 	req.reply(status, HTTPReply.copyBuffer(page), "text/html; charset=utf-8");
 }
 
+/// Send a page with the menu once its content is there, without keeping others waiting.
+/// Calls content for it many times a second, which gives null until then. Calls done at
+/// the end, even if the client left or this fails.
+void replyPageLater(ref HTTPRequest req, ref const Viewer viewer, string title, string delegate() content,
+	void delegate() done)
+{
+	string menu;
+	{
+		scope(failure) done();
+		menu = renderMenu(viewer);
+	}
+	string page;
+	ptrdiff_t read(ubyte[] buffer)
+	{
+		import std.algorithm.comparison : min;
+		if (page is null)
+		{
+			string markup = content();
+			if (markup is null)
+				return STREAM_WAIT;
+			page = renderPage(title ~ TITLE_END, menu, markup);
+		}
+		size_t size = min(buffer.length, page.length);
+		buffer[0 .. size] = page[0 .. size].representation;
+		page = page[size .. $];
+		return size;
+	}
+	addPageHeaders(req);
+	req.replyStream(HTTPStatus.ok, &read, "text/html; charset=utf-8", -1, done);
+}
+
 private:
+
+/// Added to the title of all pages.
+enum TITLE_END = " - Tharsis";
+
+/// Add the headers of all pages.
+void addPageHeaders(ref HTTPRequest req)
+{
+	req.addHeader("Content-Security-Policy",
+		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+		.addHeader("Cache-Control", "private, no-cache");
+}
 
 /// True if a proxy does HTTPS for this server.
 bool isHttps(ref HTTPRequest req)

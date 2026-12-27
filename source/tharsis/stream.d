@@ -76,13 +76,13 @@ final class ProcessStream
 		return count;
 	}
 
-	/// End the process, early if it still has output.
-	void stop()
+	/// End the process, early if it still has output. Its status.
+	int stop()
 	{
 		if (ended == false)
 			kill(pid);
 		output.close();
-		wait(pid);
+		return wait(pid);
 	}
 
 	/// Wait for the process to end by itself, dropping what it still outputs.
@@ -123,7 +123,7 @@ version (Posix) unittest
 	while ((count = stream.read(buffer)) == STREAM_WAIT)
 		Thread.sleep(5.msecs);
 	assert(count == 0);
-	stream.stop();
+	assert(stream.stop() == 0);
 
 	stream = new ProcessStream(["sh", "-c", "echo dropped; sleep 0.1; exit 3"], stdin);
 	stream.finish();

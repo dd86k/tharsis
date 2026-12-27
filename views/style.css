@@ -327,6 +327,8 @@ table { border-collapse: collapse; }
 .commits .author { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 .commits .subject { color: inherit; }
 
+mark { color: inherit; background: #ffe28a; }
+
 .hash, code { font-family: Menlo, Monaco, Consolas, monospace; font-size: 12px; }
 .label {
   display: inline-block;

@@ -2,8 +2,8 @@
 
 A self-hosted Git forge written in D, highly inspired by
 [Kallithea](https://kallithea-scm.org/). It has accounts, public and private
-repositories, forks, pull requests with reviews, and cloning and pushing over
-HTTP and SSH. Pages work without JavaScript.
+repositories, forks, pull requests with reviews, code search, and cloning and
+pushing over HTTP and SSH. Pages work without JavaScript.
 
 It is in early development, and there is no release yet.
 
@@ -94,9 +94,9 @@ the pages, for the pull request links that Git shows after a push.
 ### Visitor limits
 
 With `--visitor-header`, each address can make 120 requests a minute without an
-account (see `--visitor-rate`), and run 8 clones at once. Past that, it gets a
-`429 Too Many Requests` telling why and when to try again. Accounts have no such
-limits.
+account (see `--visitor-rate`), and run 8 clones and 2 searches at once. Past that, it
+gets a `429 Too Many Requests` telling why and when to try again. Accounts have no
+such limits.
 
 The proxy has to replace this header, or visitors can make up an address. Without
 the option, there are no limits.

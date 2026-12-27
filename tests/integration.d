@@ -40,6 +40,7 @@ import sections.protection : testProtection;
 import sections.pulls : testPulls;
 import sections.pushes : testPushes;
 import sections.reviewing : testReviewing;
+import sections.search : testSearch;
 import sections.settings : testSettings;
 import sections.ssh : testSsh;
 import sections.transport : testTransport;
@@ -72,6 +73,7 @@ shared static this()
 		"pulls":           &testPulls,
 		"pushes":          &testPushes,
 		"reviewing":       &testReviewing,
+		"search":          &testSearch,
 		"settings":        &testSettings,
 		"ssh":             &testSsh,
 		"transport":       &testTransport,
