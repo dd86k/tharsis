@@ -1,0 +1,52 @@
+/// Options, and accounts from the command line.
+module sections.commandline;
+
+import std.file : exists, mkdir;
+import std.format : format;
+import std.string : stripRight;
+import harness;
+
+///
+void testCommandLine()
+{
+	string projects = work ~ "/projects";
+	string folder = work ~ "/data";
+	mkdir(projects);
+	refused("both modes", "together", binary, "--data", folder, "--browse", projects);
+	refused("admin without data", "--admin needs", binary, "--admin", "root");
+	refused("no mode", "--browse DIR", binary, "--port", "0");
+	refused("empty data", "--data DIR", binary, "--port", "0", "--data", "");
+	refused("empty browse", "--data DIR", binary, "--port", "0", "--browse", "");
+	refused("missing folder", "Not a folder", binary, "--port", "0", "--browse", work ~ "/missing");
+	refused("no pushes at all", "at least 1", binary, "--port", "0", "--data", folder, "--max-push", "0");
+	refused("no visits at all", "at least 1", binary, "--port", "0", "--data", folder, "--visitor-rate", "0");
+	refused("rate without header", "needs --visitor-header", binary, "--port", "0", "--data", folder,
+		"--visitor-rate", "5");
+	refused("empty header", "name of a header", binary, "--port", "0", "--data", folder, "--visitor-header", "");
+	ok("help", binary, "--help");
+	check("nothing created", exists(folder) == false, "there is a data folder");
+
+	string setAdmin(string name, string password)
+	{
+		return finish(start([binary, "--data", folder, "--admin", name], password ~ "\n")).output.stripRight;
+	}
+
+	same("create admin", setAdmin("root", "password1"), "Created root");
+	version (Posix)
+	{
+		import std.file : getAttributes;
+		same("private data", format("%o %o", getAttributes(folder) & 0xFFF,
+			getAttributes(folder ~ "/accounts.db") & 0xFFF), "700 600");
+	}
+	has("bad admin name", setAdmin("a/b", "password1"), "Names have");
+	has("short admin password", setAdmin("root", "short"), "at least 8");
+	removeFolder(folder);
+
+	serveForge();
+	same("is no admin", status("alice", url ~ "/users"), "403");
+	same("make admin", setAdmin("ALICE", "password2"), "Updated alice");
+	same("session ended", status("alice", url ~ "/account"), format("303 %s/login?next=/account", url));
+	same("old password", login("alice"), "403");
+	same("new password", login("alice", "password2"), "303");
+	same("is admin", status("alice", url ~ "/users"), "200");
+}

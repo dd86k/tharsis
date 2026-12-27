@@ -1,0 +1,101 @@
+<main class="container">
+<section id="about">
+  <div class="jumbotron">
+    <h1><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><use href="/logo.svg#anvil"/></svg>Tharsis</h1>
+    <p><b>Tharsis</b> is a source code management system for <b>Git</b>, highly
+      inspired by <a href="https://kallithea-scm.org/">Kallithea</a>, with a web
+      interface that is easy to use for users and admins. Install it on your own
+      server and host your own repositories.</p>
+    <p>Tharsis is in early development. Creating, browsing, cloning, and pushing
+      work, as do accounts. The rest of the features below are planned.</p>
+    <p>
+      <a class="btn" href="#features">Learn more &raquo;</a>
+      <a class="btn" href="/repos">See it in action &raquo;</a>
+      <a class="btn" href="#internals">Look inside &raquo;</a>
+    </p>
+  </div>
+</section>
+<section id="features">
+  <div class="feature">
+    <h2>Built-in push/pull server</h2>
+    <p>Speak the <b>Git</b> wire protocol over HTTPS and SSH. Decide who has
+      access to each repository, and what they can do with it.</p>
+  </div>
+  <div class="feature">
+    <h2>Easy to host</h2>
+    <p>One native executable with its pages and styles built in. No interpreter,
+      no asset directory, and no external scripts or fonts.</p>
+  </div>
+  <div class="feature">
+    <h2>Code review</h2>
+    <p>Fork a repository, push your changes, and submit them as a pull request.
+      Review the code line by line, discuss it, and merge it with a button.</p>
+  </div>
+  <div class="feature">
+    <h2>Contribute on-line</h2>
+    <p>Edit files and upload new ones from the browser, without a local
+      clone.</p>
+    <pre class="shot"><span class="del">-	writeln("Hello");</span>
+<span class="add">+	writeln("Hello, forge!");</span></pre>
+  </div>
+  <div class="feature">
+    <h2>History visualised</h2>
+    <p>Follow branches and merges in the changelog graph. Read diffs in
+      colour.</p>
+    <svg class="shot" viewBox="0 0 300 112" role="img" aria-label="Commit graph">
+      <g fill="none" stroke-width="2">
+        <path stroke="#577632" d="M20 16V96"/>
+        <path stroke="#c67b1c" d="M20 16C20 30 40 24 40 36V56C40 70 20 62 20 76"/>
+      </g>
+      <g fill="#577632"><circle cx="20" cy="16" r="5"/><circle cx="20" cy="56" r="5"/><circle cx="20" cy="76" r="5"/><circle cx="20" cy="96" r="5"/></g>
+      <circle cx="40" cy="36" r="5" fill="#c67b1c"/>
+      <g font-size="12" fill="#333">
+        <text x="60" y="20">Merge branch 'graph'</text>
+        <text x="60" y="40">Draw commit graph</text>
+        <text x="60" y="60">Fix clone URL</text>
+        <text x="60" y="80">Add changelog page</text>
+        <text x="60" y="100">Initial commit</text>
+      </g>
+    </svg>
+  </div>
+  <div class="feature">
+    <h2>And more!..</h2>
+  </div>
+</section>
+<section id="name">
+  <div class="page-header">
+    <h1>Why Tharsis?</h1>
+    <p>Tharsis is a volcanic plateau on Mars, home to some of the largest
+      volcanoes known. Any forge needs a fire, and Mars is what the D language
+      was first called.</p>
+  </div>
+</section>
+<section id="downloads">
+  <div class="page-header">
+    <h1>Downloads</h1>
+    <p>There is no release yet. With a checkout, build and run it using DUB:</p>
+    <pre>dub run -- --data ~/forge --admin NAME
+dub run -- --data ~/forge</pre>
+    <p>The first command creates an admin account, who can add users. Everyone
+      with an account can create repositories, which are private at first, and
+      choose who else can read or push in the settings of each.</p>
+    <p>To only browse the repositories you have in a folder, without accounts
+      or pushing:</p>
+    <pre>dub run -- --browse ~/projects</pre>
+  </div>
+</section>
+<section id="internals">
+  <div class="page-header">
+    <h1>Internals</h1>
+    <p>Tharsis is built from small parts:</p>
+    <dl>
+      <dt>Language:</dt>
+      <dd><a href="https://dlang.org/">D</a></dd>
+      <dt>HTTP server:</dt>
+      <dd><a href="https://code.dlang.org/packages/ddhttpd">ddhttpd</a></dd>
+      <dt>Logging:</dt>
+      <dd><a href="https://code.dlang.org/packages/ddlogger">ddlogger</a></dd>
+    </dl>
+  </div>
+</section>
+</main>

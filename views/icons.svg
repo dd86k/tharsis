@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <path id="directory" d="M1 3h5l2 2h7v8H1z"/>
+  <path id="file" d="M3 1h6v4h4v10H3zM10 1l3 3h-3z"/>
+  <path id="symlink" d="M2 14c0-6 3-8 7-8V2l6 6-6 6v-4c-3 0-5 1-7 4z"/>
+  <path id="submodule" d="M1 1h6v6H1zM9 1h6v6H9zM1 9h6v6H1zM9 9h6v6H9z"/>
+</svg>

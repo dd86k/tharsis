@@ -1,0 +1,407 @@
+/* Metrics follow Bootstrap 3, which kallithea-scm.org uses. */
+:root {
+  --green: #577632;
+  --green-dark: #557733;
+  --lime: #f0ffb8;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 70px 0 30px;
+  font: 14px/1.42857143 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  color: #333;
+  background: #fff;
+}
+
+a { color: var(--green-dark); text-decoration: none; }
+a:hover, a:focus { color: var(--green); text-decoration: underline; }
+
+h1, h2 { margin: 20px 0 10px; line-height: 1.1; }
+h1 { font-size: 36px; font-weight: 500; }
+h2 { font-size: 30px; font-weight: bold; }
+p { margin: 0 0 10px; }
+dl { margin: 0 0 20px; }
+dt { font-weight: bold; }
+dd { margin: 0; }
+
+pre {
+  margin: 0 0 10px;
+  padding: 9.5px;
+  overflow-x: auto;
+  font: 13px/1.42857143 Menlo, Monaco, Consolas, monospace;
+  background: #f5f5f5;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+}
+
+section { padding-top: 25px; }
+
+.logo { fill: currentColor; }
+
+/* Navigation bar */
+.navbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1030;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  min-height: 44px;
+  padding: 0 15px;
+  color: white;
+  background: var(--green);
+  border-radius: 0 0 4px 4px;
+  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.6);
+}
+.navbar a { color: white; }
+.navbar .brand {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding-right: 10px;
+  font-size: 20px;
+  font-weight: bold;
+}
+.navbar .brand:hover, .navbar .brand:focus { text-decoration: none; }
+.navbar .logo { width: 32px; height: 32px; margin-right: 6px; }
+.navbar ul { display: flex; margin: 0; padding: 0; list-style: none; }
+.navbar li a { display: block; height: 44px; padding: 12px 15px; line-height: 20px; }
+.navbar li a:hover, .navbar li a:focus { text-decoration: none; }
+.navbar li:hover, .navbar li:focus-within {
+  background: linear-gradient(rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.1));
+}
+.navbar > ul { flex: 1; }
+.navbar .end { margin-left: auto; }
+.navbar form { margin: 0; }
+.navbar button {
+  height: 44px;
+  padding: 12px 15px;
+  font: inherit;
+  line-height: 20px;
+  color: white;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.navbar input, .navbar label { display: none; }
+
+/* Content */
+.container { margin: 0 auto; padding: 0 15px; }
+
+.jumbotron {
+  margin-bottom: 30px;
+  padding: 30px;
+  background: var(--lime);
+  border-radius: 6px;
+}
+.jumbotron h1 { display: flex; align-items: center; }
+.jumbotron .logo { width: 1.3em; height: 1.3em; margin-right: 0.2em; color: var(--green); }
+.jumbotron p { margin-bottom: 15px; font-size: 21px; }
+
+/* Keep it clear of the navigation bar */
+#about { scroll-margin-top: 70px; }
+
+.btn {
+  display: inline-block;
+  padding: 10px 16px;
+  font-size: 18px;
+  line-height: 1.33;
+  white-space: nowrap;
+  color: white;
+  background: var(--green);
+  border: 1px solid var(--green-dark);
+  border-radius: 6px;
+}
+.btn:hover, .btn:focus { color: white; text-decoration: none; }
+
+#features { display: grid; gap: 0 30px; padding-top: 40px; }
+.feature { min-width: 0; }
+
+.shot {
+  display: block;
+  width: 300px;
+  max-width: 100%;
+  background: white;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+}
+.add { background: #dfd; }
+.del { background: #fdd; }
+
+.page-header {
+  margin: 40px 0 20px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid #eee;
+}
+
+@media (max-width: 767px) {
+  .navbar { min-height: 50px; }
+  /* Hidden from view only, the keyboard still needs it */
+  .navbar input { display: block; position: absolute; opacity: 0; }
+  .navbar label {
+    display: block;
+    margin: 8px 0 8px auto;
+    padding: 9px 10px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .navbar label span { display: block; width: 22px; height: 2px; background: white; border-radius: 1px; }
+  .navbar label span + span { margin-top: 4px; }
+  .navbar input:focus-visible + label { border-color: white; }
+  .navbar ul { display: none; flex-basis: 100%; padding: 7px 0; }
+  .navbar input:checked ~ ul { display: block; }
+}
+@media (min-width: 768px) {
+  .container { width: 750px; }
+  .jumbotron { padding: 48px 60px; }
+  .jumbotron h1 { font-size: 63px; }
+}
+@media (min-width: 992px) {
+  .container { width: 970px; }
+}
+@media (min-width: 1200px) {
+  .container { width: 1170px; }
+  #features { grid-template-columns: repeat(3, 1fr); }
+}
+
+/* Repository pages */
+.wide { padding: 0 15px; }
+
+.narrow { max-width: 500px; margin: 30px auto 0; padding: 0 15px; }
+
+.context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: -20px 15px 15px;
+  background: var(--lime);
+  border: 1px solid #dbe8ad;
+  border-radius: 4px;
+}
+.context .repo { padding: 8px 15px; font-size: 18px; font-weight: bold; overflow-wrap: anywhere; }
+.context ul { display: flex; flex-wrap: wrap; margin: 0 0 0 auto; padding: 0; list-style: none; }
+.context li a { display: block; padding: 11px 15px; }
+.context li a:hover { text-decoration: none; background: rgba(87, 118, 50, 0.15); }
+.context li a.active { color: white; background: var(--green); }
+
+.panel {
+  margin-bottom: 20px;
+  border: 1px solid var(--green);
+  border-radius: 4px;
+  overflow: hidden;
+  scroll-margin-top: 60px;
+}
+.panel-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
+  margin: 0;
+  padding: 8px 15px;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: white;
+  background: var(--green);
+  overflow-wrap: anywhere;
+}
+.panel-title h1 { margin: 0; font-size: inherit; line-height: inherit; }
+.panel-title a { color: white; }
+.panel-title .tools { margin-left: auto; font-size: 13px; }
+summary.panel-title { display: list-item; cursor: pointer; }
+.panel-body { margin: 0; padding: 12px 15px; }
+pre.panel-body { background: none; border: 0; border-radius: 0; }
+.message, .readme { white-space: pre-wrap; overflow-wrap: anywhere; }
+.panel img { max-width: 100%; }
+.copy { user-select: all; }
+.bar { border-bottom: 1px solid #ddd; }
+
+.markdown { max-width: 980px; overflow-wrap: break-word; }
+.markdown h1, .markdown h2 { padding-bottom: 5px; border-bottom: 1px solid #eee; }
+.markdown h1 { font-size: 26px; }
+.markdown h2 { font-size: 21px; }
+.markdown h3 { font-size: 17px; }
+.markdown h1, .markdown h2, .markdown h3 { scroll-margin-top: 60px; }
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }
+.markdown a:not([href]) { color: inherit; text-decoration: none; }
+.markdown code, .markdown kbd { padding: 1px 4px; background: #f5f5f5; border-radius: 3px; }
+.markdown pre code { padding: 0; background: none; }
+.markdown blockquote { margin: 0 0 10px; padding: 0 15px; color: #707070; border-left: 4px solid #dbe8ad; }
+.markdown table { display: block; max-width: 100%; margin-bottom: 10px; overflow-x: auto; }
+.markdown th, .markdown td { padding: 5px 10px; border: 1px solid #ddd; }
+.markdown .task { list-style: none; }
+.markdown .task input { margin: 0 4px 0 -20px; }
+
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 2px 15px; align-items: baseline; }
+.facts dd { min-width: 0; overflow-wrap: anywhere; }
+
+.button, .panel-title .button {
+  display: inline-block;
+  padding: 2px 10px;
+  font: inherit;
+  font-size: 13px;
+  color: #333;
+  background: white;
+  border: 1px solid #ccc;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.button:hover { text-decoration: none; background: #eee; }
+.tools input, .tools select {
+  max-width: 220px;
+  padding: 3px 6px;
+  font: inherit;
+  color: #333;
+  background: white;
+  border: 1px solid #ccc;
+  border-radius: 3px;
+}
+
+.form label { display: block; margin-bottom: 12px; font-weight: bold; }
+.form label.check { margin-bottom: 6px; font-weight: normal; }
+.form label:not(.check) input {
+  display: block;
+  width: 100%;
+  max-width: 470px;
+  margin-top: 4px;
+  padding: 6px 10px;
+  font: inherit;
+  font-weight: normal;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+}
+.form textarea {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 10px;
+  font: 13px/1.42857143 Menlo, Monaco, Consolas, monospace;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+}
+.form .access { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; font-weight: normal; }
+.form select { padding: 3px 6px; font: inherit; color: #333; background: white; border: 1px solid #ccc; border-radius: 3px; }
+.form .access input { flex: 1; max-width: 300px; padding: 3px 8px; font: inherit; border: 1px solid #ccc; border-radius: 3px; }
+.form fieldset { margin: 12px 0; padding: 8px 15px; border: 1px solid #ddd; border-radius: 4px; }
+.form .button { margin-top: 6px; padding: 5px 15px; }
+
+.panel-title.remark { color: #333; background: var(--lime); font-size: 14px; }
+.panel-title.remark a { color: var(--green-dark); }
+.event { margin: 0 0 20px 15px; color: #707070; }
+details > summary { cursor: pointer; }
+
+.notice { padding: 12px 15px; background: #fcf8e3; border: 1px solid #faebcc; border-radius: 4px; }
+.notice.error { background: #f2dede; border-color: #ebccd1; color: #a94442; }
+.panel > .notice { margin: 12px 15px 0; }
+.muted { color: #707070; }
+.nowrap { white-space: nowrap; }
+.scroll { overflow-x: auto; }
+
+table { border-collapse: collapse; }
+.list { width: 100%; }
+.list th, .list td { padding: 7px 10px; text-align: left; vertical-align: top; }
+.list th { border-bottom: 2px solid #ddd; white-space: nowrap; }
+.list tbody tr + tr td { border-top: 1px solid #eee; }
+.list tbody tr:hover td:not(.graph) { background: #f8fbe9; }
+.list .number { width: 1%; text-align: right; white-space: nowrap; }
+.list .clip { max-width: 0; width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list .repo { font-weight: bold; }
+.plus { color: #3c763d; }
+.minus { color: #a94442; }
+.directory { font-weight: bold; }
+.icon { width: 14px; height: 14px; margin-right: 4px; fill: #9ab56f; vertical-align: -2px; }
+
+/* The graph spans all rows, see ROW_HEIGHT in graph.d */
+.commits tbody td { height: 36px; padding: 0 10px; vertical-align: middle; white-space: nowrap; }
+.commits tbody tr + tr td { border-top: 0; box-shadow: inset 0 1px #eee; }
+.commits tbody td.graph { padding: 0; vertical-align: top; }
+.commits .graph div { max-width: 240px; overflow-x: auto; overflow-y: hidden; }
+.commits .graph svg { display: block; }
+.commits .author { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.commits .subject { color: inherit; }
+
+.hash, code { font-family: Menlo, Monaco, Consolas, monospace; font-size: 12px; }
+.label {
+  display: inline-block;
+  margin-right: 5px;
+  padding: 1px 6px;
+  font-size: 11px;
+  line-height: 16px;
+  color: white;
+  border-radius: 3px;
+}
+.label:hover, .label:focus { color: white; }
+.label.branch { background: var(--green); }
+.label.tag { background: #3b6ea5; }
+.label.private { background: #707070; }
+.label.open { background: #3c763d; border: 1px solid white; }
+.label.closed { background: #a94442; }
+.label.merged { background: #6f42a1; }
+.label.approved { background: #3c763d; }
+.label.rejected { background: #a94442; }
+.label.outdated { background: #707070; }
+.reviews { list-style: none; }
+.reviews li + li { margin-top: 5px; }
+
+.code { width: 100%; font: 12px/18px Menlo, Monaco, Consolas, monospace; }
+.code td { padding: 0 10px; white-space: pre; tab-size: 4; }
+.code .line {
+  width: 1%;
+  min-width: 40px;
+  text-align: right;
+  color: #707070;
+  background: #f5f5f5;
+  border-right: 1px solid #ddd;
+  user-select: none;
+}
+.code .line a { color: inherit; }
+.code tr { scroll-margin-top: 60px; }
+.code tr:target td { background: #fff7c0; }
+.code .hunk td { color: #707070; background: #f0f4f8; }
+.code .line button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  font: inherit;
+  text-align: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.code .line button:hover { color: var(--green); font-weight: bold; text-decoration: underline; }
+
+/* Comments on lines, kept in view when long lines make the table scroll */
+.code .remarks td {
+  padding: 0;
+  white-space: normal;
+  background: #fafafa;
+  border-top: 1px solid #ddd;
+  border-bottom: 1px solid #ddd;
+}
+.thread {
+  position: sticky;
+  left: 0;
+  max-width: min(980px, calc(100vw - 32px));
+  padding: 10px 15px;
+  font: 14px/1.42857143 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  scroll-margin-top: 60px;
+}
+.panel > .thread { border-top: 1px solid #ddd; }
+.said { margin-bottom: 10px; border: 1px solid #dbe8ad; border-radius: 4px; background: white; scroll-margin-top: 60px; }
+.said > p { margin: 0; padding: 5px 15px; background: var(--lime); }
+.said:target { box-shadow: 0 0 0 2px var(--green); }
+.thread .form { margin-top: 5px; }
+
+@media (max-width: 767px) {
+  .context { margin-top: -10px; }
+  .context ul { margin: 0; }
+  .context li a { padding: 8px 12px; }
+  .list .clip { max-width: none; min-width: 240px; }
+}

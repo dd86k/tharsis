@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Tharsis, a self-hosted Git forge.">
+    <link rel="icon" href="/logo.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/style.css">
+    <title>{{title}}</title>
+  </head>
+  <body>
+    <nav class="navbar">
+      <a class="brand" href="/">
+        <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><use href="/logo.svg#anvil"/></svg>Tharsis
+      </a>
+      <input type="checkbox" id="nav-toggle" aria-label="Toggle navigation">
+      <label for="nav-toggle" aria-hidden="true"><span></span><span></span><span></span></label>
+      <ul>{{menu}}</ul>
+    </nav>
+{{content}}
+  </body>
+</html>

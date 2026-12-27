@@ -1,0 +1,90 @@
+# Tharsis
+
+A self-hosted Git forge written in D, highly inspired by
+[Kallithea](https://kallithea-scm.org/). It has accounts, public and private
+repositories, forks, pull requests with reviews, and cloning and pushing over
+HTTP. Pages work without JavaScript.
+
+It is in early development, and there is no release yet.
+
+## Building
+
+Needs a D compiler, DUB, Git 2.38 or later, and the development files of OpenSSL
+and SQLite (`libssl-dev` and `libsqlite3-dev` on Debian).
+
+```
+dub build
+```
+
+## Running
+
+Create an admin account, then start the server on <http://127.0.0.1:8080>:
+
+```
+./tharsis --data ~/forge --admin NAME
+./tharsis --data ~/forge
+```
+
+Admins create the accounts of others. New repositories are private at first.
+
+To only look at the repositories in a folder, without accounts or pushing:
+
+```
+./tharsis --browse ~/projects
+```
+
+See `--help` for all options.
+
+## Hosting
+
+Passwords need HTTPS, which is up to a proxy in front. Leave `--host` as it is, so
+that only the proxy can connect.
+
+With Caddy, and `--visitor-header X-Forwarded-For`:
+
+```
+git.example.org {
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+With nginx, and `--visitor-header X-Real-IP`:
+
+```
+location / {
+	proxy_pass http://127.0.0.1:8080;
+	proxy_set_header Host $http_host;
+	proxy_set_header X-Real-IP $remote_addr;
+	proxy_set_header X-Forwarded-Proto $scheme;
+	client_max_body_size 1g;
+}
+```
+
+### Visitor limits
+
+With `--visitor-header`, each address can make 120 requests a minute without an
+account (see `--visitor-rate`), and run 8 clones at once. Past that, it gets a
+`429 Too Many Requests` telling why and when to try again. Accounts have no such
+limits.
+
+The proxy has to replace this header, or visitors can make up an address. Without
+the option, there are no limits.
+
+### Upkeep
+
+- **Backups:** stop the server and copy the `--data` folder, which has everything.
+- **Cleanup:** repositories get packed when they need it. Objects that nothing uses
+  are removed after 2 to 3 weeks.
+- **Deleted repositories:** they stay in `repos/.trash` for 30 days. To bring one
+  back, move its folder to `repos/OWNER/`. It is private again.
+
+Use `--no-cleanup` to turn off the last two.
+
+## Testing
+
+```
+dub test
+rdmd tests/integration.d
+```
+
+The second one also needs curl 7.84 or later.

@@ -1,0 +1,11 @@
+# Pages that make git work, and have links without end
+User-agent: *
+Disallow: /*?
+Disallow: /repos/*/changelog
+Disallow: /repos/*/changeset/
+Disallow: /repos/*/compare
+Disallow: /repos/*/files
+Disallow: /repos/*/pulls/
+Disallow: /repos/*/raw
+Disallow: /repos/*/info/refs
+Disallow: /login
