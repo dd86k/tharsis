@@ -23,6 +23,9 @@ void testCommandLine()
 	refused("rate without header", "needs --visitor-header", binary, "--port", "0", "--data", folder,
 		"--visitor-rate", "5");
 	refused("empty header", "name of a header", binary, "--port", "0", "--data", folder, "--visitor-header", "");
+	refused("SSH without data", "needs --data", binary, "--port", "0", "--browse", projects,
+		"--ssh-url", "ssh://git@a");
+	refused("bad SSH address", "address like", binary, "--port", "0", "--data", folder, "--ssh-url", "git@a:b");
 	ok("help", binary, "--help");
 	check("nothing created", exists(folder) == false, "there is a data folder");
 

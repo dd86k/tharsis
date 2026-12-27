@@ -4,7 +4,7 @@
 /// Usage: rdmd tests/integration.d [--binary FILE] [SECTION...]
 ///
 /// Sections run at once, each on servers and data of its own.
-/// NOTE: Needs curl 7.84 and git in PATH.
+/// NOTE: Needs curl 7.84, git, and ssh-keygen in PATH.
 module integration;
 
 import core.atomic : atomicLoad, atomicStore;
@@ -37,6 +37,7 @@ import sections.password : testPassword;
 import sections.pulls : testPulls;
 import sections.reviewing : testReviewing;
 import sections.settings : testSettings;
+import sections.ssh : testSsh;
 import sections.transport : testTransport;
 
 /// All sections by name.
@@ -64,6 +65,7 @@ shared static this()
 		"pulls":           &testPulls,
 		"reviewing":       &testReviewing,
 		"settings":        &testSettings,
+		"ssh":             &testSsh,
 		"transport":       &testTransport,
 	];
 }

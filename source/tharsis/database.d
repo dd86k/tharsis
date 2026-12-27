@@ -53,7 +53,7 @@ final class Storage
 
 private:
 	/// Versions from before the first schema here, which cannot be used
-	enum ABANDONED = 4;
+	enum ABANDONED = 5;
 	/// Steps to the current schema. The database remembers how many it went through.
 	///
 	/// Repositories are those that something is known about. The folders decide which
@@ -73,6 +73,14 @@ private:
 			expires INTEGER NOT NULL
 		);
 		CREATE INDEX sessions_by_account ON sessions (account);
+		CREATE TABLE ssh_keys (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			account INTEGER NOT NULL REFERENCES accounts ON DELETE CASCADE,
+			blob TEXT NOT NULL UNIQUE,
+			comment TEXT NOT NULL,
+			created INTEGER NOT NULL
+		);
+		CREATE INDEX ssh_keys_by_account ON ssh_keys (account);
 		CREATE TABLE repositories (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			name TEXT NOT NULL UNIQUE,
@@ -178,7 +186,7 @@ unittest
 	assert(count(storage) == 1);
 	storage.close();
 
-	foreach (string wrong; ["1", "4", "1000", "-1"])
+	foreach (string wrong; ["1", "5", "1000", "-1"])
 	{
 		Database other = Database(path);
 		other.run("PRAGMA user_version = " ~ wrong);

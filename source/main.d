@@ -16,6 +16,7 @@ import tharsis.database : Storage;
 import tharsis.limits : LimitRules, VISITOR_RATE;
 import tharsis.password : Password;
 import tharsis.site : createServer;
+import tharsis.ssh;
 import tharsis.store : RepositoryStore;
 import ddhttpd;
 import ddlogger;
@@ -30,6 +31,10 @@ int main(string[] args)
 	string admin;
 	uint maxPush = 1024;
 	bool noCleanup;
+	string sshText;
+	Nullable!SshUrl sshUrl;
+	string sshKey;
+	long sshSession;
 	LimitRules rules;
 
 	GetoptResult opts;
@@ -46,6 +51,10 @@ int main(string[] args)
 				"in front always has to set, such as X-Real-IP", &rules.header,
 			"visitor-rate", text("Pages and Git requests for each of them in a minute (default: ", VISITOR_RATE, ")"),
 				&rules.rate,
+			"ssh-url", "Let accounts use SSH, with sshd set up as in the README and reached at this address, "~
+				"such as ssh://git@example.org", &sshText,
+			"ssh-key", "Used by sshd to look up a key. Needs --data", &sshKey,
+			"ssh-session", "Used by sshd to run Git for the key of this ID. Needs --data", &sshSession,
 			"no-cleanup", "Never pack repositories, remove their unused objects, or empty the trash", &noCleanup);
 		if (opts.helpWanted)
 		{
@@ -64,6 +73,17 @@ int main(string[] args)
 			throw new Exception("--data and --browse cannot be used together");
 		if (admin && data.length == 0)
 			throw new Exception("--admin needs --data DIR");
+		if ((sshText || sshKey || sshSession) && data.length == 0)
+			throw new Exception("SSH needs --data DIR");
+		version (Windows)
+			if (sshText || sshKey || sshSession)
+				throw new Exception("SSH does not work on Windows");
+		if (sshText)
+		{
+			sshUrl = SshUrl.parse(sshText);
+			if (sshUrl.isNull)
+				throw new Exception("--ssh-url needs an address like ssh://git@example.org:2222");
+		}
 		// Empty ones, such as from unset shell variables, would be the current folder
 		if (data.length == 0 && browse.length == 0)
 			throw new Exception("Needs --data DIR to host repositories, or --browse DIR to only look at some");
@@ -73,6 +93,17 @@ int main(string[] args)
 		stderr.writeln("error: ", ex.msg);
 		return 1;
 	}
+
+	version (Posix)
+		if (sshKey || sshSession)
+			try
+				return sshKey ? printKey(data, sshKey) :
+					runSession(data, RepositoryStore.open(buildPath(data, "repos")), sshSession);
+			catch (Exception ex)
+			{
+				stderr.writeln("error: ", ex.msg);
+				return 1;
+			}
 
 	logAddAppender(new ConsoleAppender());
 	logSetLevels(logUpTo(LogLevel.info));
@@ -116,8 +147,15 @@ int main(string[] args)
 
 	// Pages wait on git, so one thread would hold up everyone
 	size_t pushLimit = cast(size_t)min(cast(ulong)maxPush << 20, size_t.max);
-	HTTPServer server = createServer(store, storage, accounts, pushLimit, noCleanup == false, rules)
-		.threadPoolSize(min(totalCPUs, 8));
+	HTTPServer server;
+	try
+		server = createServer(store, storage, accounts, pushLimit, noCleanup == false, rules, sshUrl, data)
+			.threadPoolSize(min(totalCPUs, 8));
+	catch (Exception ex)
+	{
+		logCritical("%s", ex.msg);
+		return 1;
+	}
 	try
 		server.start(host, port);
 	catch (Exception ex)

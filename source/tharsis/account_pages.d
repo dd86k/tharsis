@@ -1,6 +1,8 @@
 /// Pages to log in and manage accounts.
 module tharsis.account_pages;
 
+import std.conv : ConvException, to;
+import std.datetime.systime : SysTime;
 import std.typecons : Nullable;
 import ddhttpd;
 import ddlogger;
@@ -8,15 +10,17 @@ import tharsis.accounts;
 import tharsis.html : encodeUrl, Html;
 import tharsis.locks : Hold, RepositoryLocks, Use;
 import tharsis.password : Password;
+import tharsis.ssh_key : SshKey;
 import tharsis.store : RepositoryStore;
 import tharsis.web;
 
 /// Serves the pages for the accounts of a store.
 final class AccountPages
 {
-	///
-	this(AccountStore accounts, RepositoryStore store, RepositoryLocks locks)
+	/// Serve accounts. They can manage their SSH keys if ssh is set.
+	this(AccountStore accounts, RepositoryStore store, RepositoryLocks locks, bool ssh)
 	{
+		this.ssh = ssh;
 		this.accounts = accounts;
 		this.store = store;
 		this.locks = locks;
@@ -38,6 +42,11 @@ final class AccountPages
 		form("/logout", &logout);
 		page("/account", &replyAccount);
 		form("/account", &changePassword);
+		if (ssh)
+		{
+			form("/account/keys", &addKey);
+			form("/account/keys/:id/delete", &removeKey);
+		}
 		page("/users", &replyUsers);
 		form("/users", &createUser);
 		page("/users/:name", &replyUser);
@@ -50,6 +59,7 @@ private:
 	AccountStore accounts;
 	RepositoryStore store;
 	RepositoryLocks locks;
+	bool ssh;
 
 	/// Reply with the login form.
 	void replyLogin(ref HTTPRequest req)
@@ -100,6 +110,44 @@ private:
 		Viewer viewer = requireLogin(req, accounts);
 		putAccount(req, viewer, null, req.query("saved") ?
 			"Password changed. Other sessions were logged out." : null);
+	}
+
+	/// Add an SSH key to the viewer's own account, or show the form again.
+	void addKey(ref HTTPRequest req)
+	{
+		Viewer viewer = requireLogin(req, accounts);
+		Account account = viewer.account.get;
+		string line = Form.parse(req.payload).get("key");
+		Nullable!SshKey key = SshKey.parse(line);
+		string error;
+		if (key.isNull)
+			error = "This is not a public key that works here. Paste the line of a file like id_ed25519.pub. "~
+				"RSA keys need at least 2048 bits.";
+		else if (accounts.addKey(account.id, key.get) == false)
+			error = "This key is already in use.";
+		if (error)
+		{
+			putAccount(req, viewer, null, null, line, error);
+			return;
+		}
+		logInfo("%s added SSH key %s", account.name, key.get.fingerprint);
+		req.redirect(HTTPStatus.seeOther, "/account#keys");
+	}
+
+	/// Remove an SSH key of the viewer's own account.
+	void removeKey(ref HTTPRequest req)
+	{
+		Viewer viewer = requireLogin(req, accounts);
+		Account account = viewer.account.get;
+		long id;
+		try
+			id = req.params["id"].to!long;
+		catch (ConvException)
+			throw new HTTPServerException(HTTPStatus.notFound);
+		if (accounts.removeKey(account.id, id) == false)
+			throw new HTTPServerException(HTTPStatus.notFound, "Key not found");
+		logInfo("%s removed SSH key %d", account.name, id);
+		req.redirect(HTTPStatus.seeOther, "/account#keys");
 	}
 
 	/// Change the viewer's own password.
@@ -263,15 +311,17 @@ private:
 		replyPage(req, viewer, "Log in", html, error ? HTTPStatus.forbidden : HTTPStatus.ok);
 	}
 
-	/// Reply with the viewer's account and a form to change its password.
-	void putAccount(ref HTTPRequest req, ref const Viewer viewer, string error, string message)
+	/// Reply with the viewer's account and forms to change it, the one for keys filled
+	/// with what was entered.
+	void putAccount(ref HTTPRequest req, ref const Viewer viewer, string error, string message,
+		string key = null, string keyError = null)
 	{
 		Html html;
 		html.putf!(`<main class="narrow"><div class="panel"><h1 class="panel-title">%s</h1>`~
 			`<dl class="panel-body facts"><dt>Role:</dt><dd>%s</dd><dt>Member since:</dt><dd>%s</dd>`~
 			`<dt>Repositories:</dt><dd><a href="/repos/%s">Yours</a></dd></dl></div>`~
 			`<div class="panel"><h2 class="panel-title">Change password</h2>`)(viewer.account.get.name,
-			roleName(viewer.account.get), dateText(viewer.account.get), viewer.account.get.name);
+			roleName(viewer.account.get), dateText(viewer.account.get.created), viewer.account.get.name);
 		putNotices(html, error, message);
 		html.putf!(`<form class="panel-body form" method="post" action="/account">`~
 			`<input type="hidden" name="username" value="%s" autocomplete="username">`~
@@ -281,8 +331,39 @@ private:
 		putNewPassword(html);
 		html.put(`<label>New password again`~
 			`<input type="password" name="again" autocomplete="new-password" required></label>`~
-			`<button class="button">Change password</button></form></div></main>`);
-		replyPage(req, viewer, "Account", html, error ? HTTPStatus.badRequest : HTTPStatus.ok);
+			`<button class="button">Change password</button></form></div>`);
+		if (ssh)
+			putKeys(html, viewer.account.get, key, keyError);
+		html.put(`</main>`);
+		replyPage(req, viewer, "Account", html, error || keyError ? HTTPStatus.badRequest : HTTPStatus.ok);
+	}
+
+	/// Write the SSH keys of an account and the form to add one, filled with what was
+	/// entered.
+	void putKeys(ref Html html, Account account, string entered, string error)
+	{
+		html.put(`<div class="panel" id="keys"><h2 class="panel-title">SSH keys</h2>`);
+		StoredKey[] keys = accounts.keys(account.id);
+		if (keys.length)
+		{
+			html.put(`<div class="scroll"><table class="list"><thead><tr><th>Key</th><th>Added</th><th></th></tr>`~
+				`</thead><tbody>`);
+			foreach (ref StoredKey stored; keys)
+				html.putf!(`<tr><td>%s<br><span class="hash">%s</span></td><td class="nowrap">%s</td>`~
+					`<td><form method="post" action="/account/keys/%d/delete">`~
+					`<button class="button">Remove</button></form></td></tr>`)(
+					stored.key.comment.length ? stored.key.comment : stored.key.type, stored.key.fingerprint,
+					dateText(stored.created), stored.id);
+			html.put(`</tbody></table></div>`);
+		}
+		putNotices(html, error, null);
+		// Browsers drop the first line break of a textarea
+		html.putf!(`<form class="panel-body form" method="post" action="/account/keys">`~
+			`<label>Public key<textarea name="key" rows="4" maxlength="%d" spellcheck="false" `~
+			`placeholder="ssh-ed25519 AAAA... you@computer" required>`~"\n"~`%s</textarea></label>`~
+			`<p class="muted">For pushing without a password. Whoever has the private key can do what you can `~
+			`with repositories.</p><button class="button">Add key</button></form></div>`)(
+			SshKey.LENGTH_MAX, entered);
 	}
 
 	/// Reply with all accounts and a form to create one.
@@ -296,7 +377,7 @@ private:
 		foreach (ref Account user; accounts.list())
 			html.putf!(`<tr><td><a class="repo" href="%s">%s</a></td><td>%s</td>`~
 				`<td>%s</td><td class="nowrap">%s</td></tr>`)(
-				userUrl(user), user.name, roleName(user), user.active ? "Active" : "Disabled", dateText(user));
+				userUrl(user), user.name, roleName(user), user.active ? "Active" : "Disabled", dateText(user.created));
 		html.put(`</tbody></table></div></div><div class="panel"><h2 class="panel-title">New user</h2>`);
 		putNotices(html, error, null);
 		html.putf!(`<form class="panel-body form" method="post" action="/users">`~
@@ -359,11 +440,11 @@ string roleName(ref const Account user)
 	return user.admin ? "Admin" : "User";
 }
 
-/// Day an account was created.
-string dateText(ref const Account user)
+/// Day of a time.
+string dateText(SysTime time)
 {
 	import std.datetime.date : Date;
-	return (cast(Date)user.created).toISOExtString();
+	return (cast(Date)time).toISOExtString();
 }
 
 /// Write the field for a new password.

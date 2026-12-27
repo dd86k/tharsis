@@ -1,4 +1,4 @@
-/// Accounts, their sessions, and what they can do with each repository.
+/// Accounts, their sessions and SSH keys, and what they can do with each repository.
 module tharsis.accounts;
 
 import core.time : minutes, MonoTime;
@@ -10,6 +10,7 @@ import std.typecons : Nullable, nullable;
 import d2sqlite3;
 import tharsis.database : Storage;
 import tharsis.password;
+import tharsis.ssh_key : SshKey;
 
 /// Name to log in with, which also fits in URLs.
 struct AccountName
@@ -53,6 +54,15 @@ struct Account
 		import std.algorithm.searching : startsWith;
 		return repository.startsWith(name ~ "/");
 	}
+}
+
+/// SSH key of an account.
+struct StoredKey
+{
+	/// Never used again for another key.
+	long id;
+	SshKey key;
+	SysTime created;
 }
 
 /// Thrown when logging in has to wait.
@@ -139,7 +149,7 @@ final class AccountStore
 		}
 	}
 
-	/// Delete an account, along with its sessions, its access, and that of others to
+	/// Delete an account, along with its sessions and keys, its access, and that of others to
 	/// its repositories.
 	void remove(long id)
 	{
@@ -231,6 +241,65 @@ final class AccountStore
 	{
 		synchronized (storage)
 			database.execute("DELETE FROM sessions WHERE secret = ?", digest(secret));
+	}
+
+	/// Let an account log in using key. False if it, or another account, has it already.
+	bool addKey(long id, SshKey key)
+	{
+		synchronized (storage)
+		{
+			database.execute("INSERT INTO ssh_keys (account, blob, comment, created) VALUES (?, ?, ?, ?) "~
+				"ON CONFLICT DO NOTHING", id, key.base64, key.comment, Clock.currTime.toUnixTime);
+			return database.changes != 0;
+		}
+	}
+
+	/// Remove a key of an account. False if it has no such one.
+	bool removeKey(long id, long key)
+	{
+		synchronized (storage)
+		{
+			database.execute("DELETE FROM ssh_keys WHERE id = ? AND account = ?", key, id);
+			return database.changes != 0;
+		}
+	}
+
+	/// Keys of an account, oldest first.
+	StoredKey[] keys(long id)
+	{
+		import std.datetime.timezone : UTC;
+		StoredKey[] keys;
+		synchronized (storage)
+			foreach (Row row; database.execute(
+				"SELECT id, blob, comment, created FROM ssh_keys WHERE account = ? ORDER BY id", id))
+			{
+				SshKey key = SshKey.parseBlob(row.peek!string(1)).get;
+				key.comment = row.peek!string(2);
+				keys ~= StoredKey(row.peek!long(0), key, SysTime.fromUnixTime(row.peek!long(3), UTC()));
+			}
+		return keys;
+	}
+
+	/// ID of a key that someone can log in with, or null if there is none.
+	Nullable!long findKey(SshKey key)
+	{
+		synchronized (storage)
+		{
+			foreach (Row row; database.execute("SELECT ssh_keys.id FROM ssh_keys "~
+				"JOIN accounts ON accounts.id = account WHERE active AND blob = ?", key.base64))
+				return nullable(row.peek!long(0));
+			return Nullable!long();
+		}
+	}
+
+	/// Account that can log in with the key of this ID, or null if there is none.
+	Nullable!Account keyOwner(long key)
+	{
+		synchronized (storage)
+		{
+			Account[] found = select("WHERE active AND id = (SELECT account FROM ssh_keys WHERE id = ?)", key);
+			return found.length ? nullable(found[0]) : Nullable!Account();
+		}
 	}
 
 	/// True if anyone can read the repository. They are private until told otherwise.
@@ -505,6 +574,21 @@ unittest
 	assert(store.access(nullable(alice), "Alice/repo") == Access.write);
 	assert(store.access(nullable(bob), "Alice/repo") == Access.none);
 
+	// Keys
+	enum KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl home";
+	SshKey key = SshKey.parse(KEY).get;
+	assert(store.findKey(key).isNull && store.addKey(alice.id, key));
+	assert(store.addKey(alice.id, key) == false && store.addKey(bob.id, key) == false);
+	long keyId = store.findKey(key).get;
+	assert(store.keyOwner(keyId).get.id == alice.id && store.keyOwner(keyId + 1).isNull);
+	assert(store.keys(alice.id)[0].key == key && store.keys(bob.id).length == 0);
+	store.update(alice.id, false, false);
+	assert(store.findKey(key).isNull && store.keyOwner(keyId).isNull);
+	store.update(alice.id, false, true);
+	assert(store.removeKey(bob.id, keyId) == false && store.removeKey(alice.id, keyId));
+	assert(store.findKey(key).isNull && store.keyOwner(keyId).isNull);
+	assert(store.addKey(alice.id, key) && store.findKey(key).get > keyId);
+
 	store.setAccess("bob/repo", false, [alice.id: Access.read]);
 	store.setAccess("Alice/repo", true, [bob.id: Access.write]);
 	store.setAccess("Alice2/repo", true, [bob.id: Access.write]);
@@ -535,6 +619,7 @@ unittest
 	store.addRepository("Alice/again", false, "bob/A");
 
 	store.remove(alice.id);
+	assert(store.findKey(key).isNull);
 	assert(store.find(name).isNull);
 	assert(store.members("bob/repo").length == 0);
 	assert(store.members("Alice/repo").length == 0 && store.isPublic("Alice/repo") == false);

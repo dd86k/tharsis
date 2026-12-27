@@ -11,6 +11,7 @@ import std.array : join;
 import std.conv : ConvException, to;
 import std.datetime.systime : Clock, SysTime;
 import std.datetime.timezone : UTC;
+import std.process : Pid;
 import std.stdio : File;
 import std.string : indexOf, lastIndexOf, representation;
 import std.typecons : Nullable, nullable;
@@ -668,17 +669,29 @@ struct Repository
 	/// Start answering a push request. Reflogs name pusher as the one who did it.
 	ProcessStream receivePack(File request, string pusher) const
 	{
-		import std.path : baseName;
+		return start(command([Service.push, "--stateless-rpc", gitDir], pushConfig()), request, identity(pusher));
+	}
 
-		// See tharsis.cleanup for gc, which can run a program from the configuration
-		string[] config = withoutHooks() ~ ["-c", "receive.autogc=false",
-			// Updating a work tree runs its filters
-			"-c", "receive.denyCurrentBranch=refuse"];
-		// Left unset, git takes work trees for bare and updates the branch under them
-		if (baseName(gitDir) == ".git" && tryRun(["config", "--bool", "core.bare"]) is null)
-			config ~= ["-c", "core.bare=false"];
-
-		return start(command([Service.push, "--stateless-rpc", gitDir], config), request, identity(pusher));
+	/// Start answering a client on the standard input and output, as user. Pushes have
+	/// up to pushLimit bytes. Git inherits all files this process has open.
+	Pid answer(Service service, WireProtocol protocol, string user, size_t pushLimit) const
+	{
+		import std.process : Config, spawnProcess;
+		string[] line;
+		string[string] variables;
+		final switch (service)
+		{
+		case Service.fetch:
+			line = command([service, "--strict", gitDir]);
+			variables = environment(protocol);
+			break;
+		case Service.push:
+			line = command([service, gitDir], pushConfig() ~
+				["-c", "receive.maxInputSize=" ~ pushLimit.to!string]);
+			variables = identity(user);
+			break;
+		}
+		return spawnProcess(line, variables, Config.inheritFDs);
 	}
 
 	/// Look for what tidy could change, where objects set aside before a time are due.
@@ -827,6 +840,21 @@ private:
 		foreach (string name; configured("hook", "command"))
 			options ~= "--config-env=" ~ name ~ ".enabled=THARSIS_FALSE";
 		return options;
+	}
+
+	/// Options to take a push safely.
+	string[] pushConfig() const
+	{
+		import std.path : baseName;
+
+		// See tharsis.cleanup for gc, which can run a program from the configuration
+		string[] config = withoutHooks() ~ ["-c", "receive.autogc=false",
+			// Updating a work tree runs its filters
+			"-c", "receive.denyCurrentBranch=refuse"];
+		// Left unset, git takes work trees for bare and updates the branch under them
+		if (baseName(gitDir) == ".git" && tryRun(["config", "--bool", "core.bare"]) is null)
+			config ~= ["-c", "core.bare=false"];
+		return config;
 	}
 
 	/// Sections of configuration that set key, like "hook.NAME" for the kind "hook".

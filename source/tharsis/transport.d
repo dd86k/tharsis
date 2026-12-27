@@ -258,6 +258,23 @@ void replyReceivePack(ref HTTPRequest req, ref const Repository repo, string pus
 	});
 }
 
+/// Protocol to answer a Git-Protocol header or GIT_PROTOCOL with, "key=value" items split by colons.
+WireProtocol parseProtocol(string header)
+{
+	import std.algorithm.iteration : splitter;
+	foreach (string item; header.splitter(':'))
+		if (item == "version=2")
+			return WireProtocol.v2;
+	return WireProtocol.v0;
+}
+unittest
+{
+	assert(parseProtocol(null) == WireProtocol.v0);
+	assert(parseProtocol("version=1") == WireProtocol.v0);
+	assert(parseProtocol("version=2") == WireProtocol.v2);
+	assert(parseProtocol("x:version=2:y=z") == WireProtocol.v2);
+}
+
 private:
 
 /// Reply with the output of a process answering for service. Call after, unless null,
@@ -302,21 +319,4 @@ void replyProcess(ref HTTPRequest req, Service service, scope ProcessStream dele
 	req.addHeader("Cache-Control", "no-cache");
 	req.replyStream(HTTPStatus.ok, &stream.read,
 		"application/x-git-" ~ service ~ "-result", -1, &done);
-}
-
-/// Protocol to answer a Git-Protocol header with, "key=value" items split by colons.
-WireProtocol parseProtocol(string header)
-{
-	import std.algorithm.iteration : splitter;
-	foreach (string item; header.splitter(':'))
-		if (item == "version=2")
-			return WireProtocol.v2;
-	return WireProtocol.v0;
-}
-unittest
-{
-	assert(parseProtocol(null) == WireProtocol.v0);
-	assert(parseProtocol("version=1") == WireProtocol.v0);
-	assert(parseProtocol("version=2") == WireProtocol.v2);
-	assert(parseProtocol("x:version=2:y=z") == WireProtocol.v2);
 }

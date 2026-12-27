@@ -3,7 +3,7 @@
 A self-hosted Git forge written in D, highly inspired by
 [Kallithea](https://kallithea-scm.org/). It has accounts, public and private
 repositories, forks, pull requests with reviews, and cloning and pushing over
-HTTP. Pages work without JavaScript.
+HTTP and SSH. Pages work without JavaScript.
 
 It is in early development, and there is no release yet.
 
@@ -60,6 +60,33 @@ location / {
 }
 ```
 
+### SSH
+
+Users add their public keys in their account, then clone and push without a password.
+This needs OpenSSH, and does not work on Windows.
+
+Tharsis has to run as a user of its own, here `git`, with a shell such as `/bin/sh`.
+sshd only runs programs that nobody but root can change, so install it as root to
+`/usr/local/bin`. Then add to the end of `/etc/ssh/sshd_config`, and reload sshd:
+
+```
+Match User git
+	AuthorizedKeysCommand /usr/local/bin/tharsis --data /home/git/forge --ssh-key %k
+	AuthorizedKeysCommandUser git
+	AuthorizedKeysFile none
+	AuthenticationMethods publickey
+	AcceptEnv GIT_PROTOCOL
+	ClientAliveInterval 60
+```
+
+Start the server as that user, with the address that others reach sshd at:
+
+```
+tharsis --data /home/git/forge --ssh-url ssh://git@git.example.org
+```
+
+With another port, that is `ssh://git@git.example.org:2222`.
+
 ### Visitor limits
 
 With `--visitor-header`, each address can make 120 requests a minute without an
@@ -87,4 +114,4 @@ dub test
 rdmd tests/integration.d
 ```
 
-The second one also needs curl 7.84 or later.
+The second one also needs curl 7.84 or later, and ssh-keygen.

@@ -16,6 +16,7 @@ import tharsis.limits : CloneSlot, VisitorLimited, VisitorLimits;
 import tharsis.locks : Hold, RepositoryLocks, Use;
 import tharsis.parts;
 import tharsis.pull_sync : PullSync;
+import tharsis.ssh : SshUrl;
 import tharsis.store : PendingRepository, RepositoryName, RepositoryStore, TRASH_DAYS;
 import tharsis.transport : isCompressed, Login, parseLogin, parseService, replyAdvertisement,
 	replyChallenge, replyReceivePack, replyRefusal, replyUploadPack, REQUEST_LIMIT, Upload;
@@ -57,10 +58,11 @@ class Forge
 {
 	/// Serve store. With accounts, repositories are in a folder for each.
 	/// Without, everyone can read everything, and nobody can push. Pushes have
-	/// up to pushLimit bytes.
+	/// up to pushLimit bytes. sshUrl is shown to accounts unless null.
 	this(RepositoryStore store, AccountStore accounts, RepositoryFinder finder, RepositoryLocks locks,
-		Copies copies, PullSync sync, VisitorLimits limits, size_t pushLimit)
+		Copies copies, PullSync sync, VisitorLimits limits, size_t pushLimit, Nullable!SshUrl sshUrl)
 	{
+		this.sshUrl = sshUrl;
 		this.sync = sync;
 		this.limits = limits;
 		this.store = store;
@@ -125,6 +127,7 @@ private:
 	PullSync sync;
 	VisitorLimits limits;
 	size_t pushLimit;
+	Nullable!SshUrl sshUrl;
 
 	/// Reply with all repositories.
 	void replyList(ref HTTPRequest req)
@@ -430,6 +433,9 @@ private:
 		string site = siteUrl(req);
 		if (site)
 			html.putf!`<dt>Clone URL:</dt><dd><code class="copy">%s</code></dd>`(site ~ repoUrl(repo));
+		// Visitors have no key
+		if (sshUrl.isNull == false && viewer.account.isNull == false)
+			html.putf!`<dt>SSH URL:</dt><dd><code class="copy">%s</code></dd>`(sshUrl.get.of(repo));
 		Ref[] refs = repo.refs();
 		size_t tags;
 		foreach (ref Ref item; refs)
