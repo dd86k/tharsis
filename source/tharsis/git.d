@@ -465,6 +465,14 @@ struct Repository
 		return name ? name : "HEAD";
 	}
 
+	/// Path of the checked out branch, even without commits, or null if there is none.
+	string currentBranch() const
+	{
+		enum PREFIX = "refs/heads/";
+		string name = tryRun(["symbolic-ref", "-q", "HEAD"]);
+		return name.startsWith(PREFIX) ? name[PREFIX.length .. $] : null;
+	}
+
 	/// Commit that name points to, or null if there is none.
 	Nullable!ObjectId resolve(RevisionName name) const
 	{
@@ -553,6 +561,38 @@ struct Repository
 			return true;
 		Nullable!ObjectId tip = this.branch(branch);
 		if (tip.isNull == false && tip.get == from)
+			throw new GitException("git update-ref failed in " ~ gitDir);
+		return false;
+	}
+
+	/// Make an existing branch the current one, by account.
+	void switchTo(string branch, string account) const
+	{
+		update(["symbolic-ref", "-m", "switch to " ~ branch, "HEAD", "refs/heads/" ~ branch], account);
+	}
+
+	/// Rename an existing branch, by account. Stays the current one if it is. False if
+	/// another branch has the name, or one that cannot exist next to it, like "a" and "a/b".
+	bool renameBranch(string from, BranchName to, string account) const
+	{
+		string name = to.toString();
+		foreach (ref Ref item; refs())
+			if (item.kind == Ref.Kind.branch && item.path != from && (item.path == name ||
+				item.path.startsWith(name ~ "/") || name.startsWith(item.path ~ "/")))
+				return false;
+		update(["branch", "-m", "--", from, name], account);
+		return true;
+	}
+
+	/// Delete a branch, by account. False if it is not at tip anymore.
+	bool deleteBranch(string branch, ObjectId tip, string account) const
+	{
+		Output output = execute(command(["update-ref", "-d", "refs/heads/" ~ branch, tip.toString()],
+			withoutHooks()), size_t.max, identity(account));
+		if (output.status == 0)
+			return true;
+		Nullable!ObjectId current = this.branch(branch);
+		if (current.isNull == false && current.get == tip)
 			throw new GitException("git update-ref failed in " ~ gitDir);
 		return false;
 	}
@@ -809,6 +849,14 @@ struct Repository
 	}
 
 private:
+	/// Run a command that changes refs, which must succeed. Reflogs name account.
+	void update(string[] args, string account) const
+	{
+		Output output = execute(command(args, withoutHooks()), size_t.max, identity(account));
+		if (output.status)
+			throw new GitException("git " ~ args[0] ~ " failed in " ~ gitDir);
+	}
+
 	/// Folder having the objects.
 	string objectsPath() const
 	{

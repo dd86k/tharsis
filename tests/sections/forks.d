@@ -76,7 +76,7 @@ private void checkCopy(string local, string dropped)
 	string content = page(VISITOR, repos ~ "/Bob/tools");
 	has("content", content, "Rewritten change");
 	has("description", content, "Mine");
-	has("branch", content, "<dt>Current branch:</dt><dd>main</dd>");
+	has("branch", content, "<dt>Default branch:</dt><dd>main</dd>");
 	has("refs", content, "<dt>Branches:</dt><dd>2</dd><dt>Tags:</dt><dd>1</dd>");
 	has("link to the original", content, `<dt>Fork of:</dt><dd><a href="/repos/alice/tools">alice/tools</a>`);
 	has("link to the forks", page(VISITOR, repos ~ "/alice/tools"),

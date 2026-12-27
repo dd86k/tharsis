@@ -61,10 +61,11 @@ HTTPServer createServer(RepositoryStore store, Storage storage, AccountStore acc
 	Copies copies = new Copies();
 	RepositoryFinder finder = new RepositoryFinder(store, accounts, copies);
 	VisitorLimits limits = new VisitorLimits(rules, accounts);
+	PullStore pulls;
 	PullSync sync;
 	if (accounts)
 	{
-		PullStore pulls = new PullStore(storage, accounts);
+		pulls = new PullStore(storage, accounts);
 		sync = new PullSync(pulls, finder, locks);
 		new AccountPages(accounts, store, locks, sshUrl.isNull == false).addRoutes(server);
 		new PullPages(pulls, accounts, finder, locks, sync, limits).addRoutes(server);
@@ -74,7 +75,7 @@ HTTPServer createServer(RepositoryStore store, Storage storage, AccountStore acc
 			if (sshUrl.isNull == false)
 				new SshServer(data, accounts, finder, locks, sync, pushLimit);
 	}
-	new Forge(store, accounts, finder, locks, copies, sync, limits, pushLimit, sshUrl).addRoutes(server);
+	new Forge(store, accounts, finder, locks, copies, pulls, sync, limits, pushLimit, sshUrl).addRoutes(server);
 	return server;
 }
 

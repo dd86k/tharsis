@@ -392,6 +392,19 @@ final class PullStore
 				title.toString(), column(description.toString()), id);
 	}
 
+	/// Follow a branch of a repository to its new name, besides in merged pull requests.
+	void renameBranch(string repository, string from, string to)
+	{
+		storage.transact(()
+		{
+			long id = accounts.knownRepository(repository);
+			database.execute("UPDATE pulls SET branch = ? WHERE repository = ? AND branch = ? "~
+				"AND state != 'merged'", to, id, from);
+			database.execute("UPDATE pulls SET source_branch = ? WHERE source = ? AND source_branch = ? "~
+				"AND state != 'merged'", to, id, from);
+		});
+	}
+
 	/// Change what it would merge.
 	void move(Pull pull, ObjectId base, ObjectId head)
 	{
@@ -515,6 +528,17 @@ unittest
 	pull = pulls.find("alice/a", pull.number).get;
 	assert(pulls.change(pull, PullState.open, PullState.merged, Nullable!long()));
 	assert(pulls.change(found, PullState.closed, PullState.open, nullable(bob.id)));
+
+	// Branches
+	pulls.renameBranch("alice/a", "main", "trunk");
+	pulls.renameBranch("alice/a", "topic", "wrong");
+	pulls.renameBranch("bob/a", "topic", "feature");
+	Pull renamed = pulls.find("alice/a", 2).get;
+	assert(renamed.branch == "trunk" && renamed.sourceBranch == "feature");
+	renamed = pulls.find("alice/a", pull.number).get;
+	assert(renamed.branch == "main" && renamed.sourceBranch == "topic");
+	pulls.renameBranch("alice/a", "trunk", "main");
+	pulls.renameBranch("bob/a", "feature", "topic");
 
 	// Events
 	assert(pulls.comment(found.id, bob.id, Remark.parse("Hi").get) > 0);

@@ -866,20 +866,6 @@ void suggest(ref const Repository repo, Comparison comparison, Target from, out 
 	description = message.strip;
 }
 
-/// Write the branches among refs as options, with prefix before their values, and
-/// label before what is shown.
-void putBranchOptions(ref Html html, Ref[] refs, string prefix, string label, string current)
-{
-	foreach (ref Ref item; refs)
-	{
-		if (item.kind != Ref.Kind.branch)
-			continue;
-		html.putf!`<option value="%s%s"`(prefix, item.path);
-		html.put(item.path == current ? ` selected>` : `>`);
-		html.putf!`%s%s</option>`(label, item.path);
-	}
-}
-
 /// Write the fields for the title and description of a pull request.
 void putPullFields(ref Html html, string title, string description)
 {

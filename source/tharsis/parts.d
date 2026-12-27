@@ -288,6 +288,20 @@ void putRefOptions(ref Html html, Ref[] refs, string current)
 	group(Ref.Kind.tag, "Tags");
 }
 
+/// Write the branches among refs as options, with prefix before their values, and
+/// label before what is shown.
+void putBranchOptions(ref Html html, Ref[] refs, string prefix, string label, string current)
+{
+	foreach (ref Ref item; refs)
+	{
+		if (item.kind != Ref.Kind.branch)
+			continue;
+		html.putf!`<option value="%s%s"`(prefix, item.path);
+		html.put(item.path == current ? ` selected>` : `>`);
+		html.putf!`%s%s</option>`(label, item.path);
+	}
+}
+
 /// Write path as links to each directory.
 void putBreadcrumbs(ref Html html, ref const Repository repo, Target target, TreePath path)
 {

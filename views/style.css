@@ -290,6 +290,7 @@ pre.panel-body { background: none; border: 0; border-radius: 0; }
 .form .access input { flex: 1; max-width: 300px; padding: 3px 8px; font: inherit; border: 1px solid #ccc; border-radius: 3px; }
 .form fieldset { margin: 12px 0; padding: 8px 15px; border: 1px solid #ddd; border-radius: 4px; }
 .form .button { margin-top: 6px; padding: 5px 15px; }
+.form + .form { border-top: 1px solid #ddd; }
 
 .panel-title.remark { color: #333; background: var(--lime); font-size: 14px; }
 .panel-title.remark a { color: var(--green-dark); }

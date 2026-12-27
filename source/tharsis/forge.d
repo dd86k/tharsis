@@ -16,6 +16,7 @@ import tharsis.limits : CloneSlot, VisitorLimited, VisitorLimits;
 import tharsis.locks : Hold, RepositoryLocks, Use;
 import tharsis.parts;
 import tharsis.pull_sync : PullSync;
+import tharsis.pulls : PullStore;
 import tharsis.ssh : SshUrl;
 import tharsis.store : PendingRepository, RepositoryName, RepositoryStore, TRASH_DAYS;
 import tharsis.transport : isCompressed, Login, parseLogin, parseService, replyAdvertisement,
@@ -37,6 +38,12 @@ private enum NAME_TAKEN = "You already have something of this name.";
 /// Shown when a description is not acceptable.
 private enum DESCRIPTION_RULE = "The description has to be a short line.";
 
+/// Shown when a branch name is not acceptable.
+private enum BRANCH_RULE = "This branch name cannot be used. Try letters, digits, and dashes.";
+
+/// Shown when a form has a branch that does not exist, or none.
+private enum BRANCH_MISSING = "Choose a branch that exists.";
+
 /// What the settings of a repository are filled with.
 private struct Settings
 {
@@ -51,6 +58,10 @@ private struct Settings
 	string added;
 	/// Access of the user to add.
 	Access access = Access.read;
+	/// Branch to rename.
+	string branch;
+	/// New name for it.
+	string branchName;
 }
 
 /// Serves pages for the repositories of a store.
@@ -60,8 +71,10 @@ class Forge
 	/// Without, everyone can read everything, and nobody can push. Pushes have
 	/// up to pushLimit bytes. sshUrl is shown to accounts unless null.
 	this(RepositoryStore store, AccountStore accounts, RepositoryFinder finder, RepositoryLocks locks,
-		Copies copies, PullSync sync, VisitorLimits limits, size_t pushLimit, Nullable!SshUrl sshUrl)
+		Copies copies, PullStore pulls, PullSync sync, VisitorLimits limits, size_t pushLimit,
+		Nullable!SshUrl sshUrl)
 	{
+		this.pulls = pulls;
 		this.sshUrl = sshUrl;
 		this.sync = sync;
 		this.limits = limits;
@@ -107,6 +120,9 @@ class Forge
 			add(repo ~ "/settings", &replySettings);
 			form(repo ~ "/settings", &changeSettings);
 			form(repo ~ "/settings/description", &describeRepository);
+			form(repo ~ "/settings/branches/default", &chooseBranch);
+			form(repo ~ "/settings/branches/rename", &renameBranch);
+			form(repo ~ "/settings/branches/delete", &deleteBranch);
 			form(repo ~ "/settings/rename", &renameRepository);
 			form(repo ~ "/settings/delete", &deleteRepository);
 		}
@@ -123,6 +139,8 @@ private:
 	RepositoryFinder finder;
 	RepositoryLocks locks;
 	Copies copies;
+	/// Null when browsing a folder
+	PullStore pulls;
 	/// Null when browsing a folder
 	PullSync sync;
 	VisitorLimits limits;
@@ -254,7 +272,7 @@ private:
 		if (name.isNull)
 			error = NAME_RULE;
 		else if (branch.isNull)
-			error = "This branch name cannot be used. Try letters, digits, and dashes.";
+			error = BRANCH_RULE;
 		else if (description.isNull)
 			error = DESCRIPTION_RULE;
 		else
@@ -291,7 +309,7 @@ private:
 		putNotices(html, error, null);
 		html.put(`<form class="panel-body form" method="post" action="/new">`);
 		putNameFields(html, name, description);
-		html.putf!(`<label>Main branch<input name="branch" value="%s" maxlength="100" autocomplete="off"`~
+		html.putf!(`<label>Default branch<input name="branch" value="%s" maxlength="100" autocomplete="off"`~
 			` autocapitalize="none" spellcheck="false" required></label>`)(branch);
 		putPublicField(html, everyone);
 		html.put(`<button class="button">Create repository</button></form></div></main>`);
@@ -441,16 +459,26 @@ private:
 		foreach (ref Ref item; refs)
 			if (item.kind == Ref.Kind.tag)
 				tags++;
-		html.putf!(`<dt>Current branch:</dt><dd>%s</dd>`~
+		html.putf!(`<dt>Default branch:</dt><dd>%s</dd>`~
 			`<dt>Branches:</dt><dd>%d</dd><dt>Tags:</dt><dd>%d</dd></dl></div>`)(
 			head, refs.length - tags, tags);
 
 		Nullable!ObjectId tip = repo.resolve(RevisionName.parse("HEAD").get);
 		if (tip.isNull)
 		{
-			if (accounts && accounts.access(viewer.account, repo.name) >= Access.write)
-				putFirstPush(html, site ? site ~ repoUrl(repo) : null, head);
-			putEmpty(html, head);
+			if (refs.length > tags)
+			{
+				html.putf!`<p class="notice">The default branch, %s, does not exist, but others do.`(head);
+				if (accounts && viewer.manages(repo.name))
+					html.putf!` <a href="%s#branches">Choose another</a>`(pageUrl(repo, "settings"));
+				html.put(`</p></main>`);
+			}
+			else
+			{
+				if (accounts && accounts.access(viewer.account, repo.name) >= Access.write)
+					putFirstPush(html, site ? site ~ repoUrl(repo) : null, head);
+				putEmpty(html, head);
+			}
 			replyPage(req, viewer, repo.name, html);
 			return;
 		}
@@ -884,6 +912,96 @@ private:
 		req.redirect(HTTPStatus.seeOther, pageUrl(repo, "settings") ~ "?saved=1");
 	}
 
+	/// Change the default branch, or show the settings again.
+	void chooseBranch(ref HTTPRequest req)
+	{
+		Repository repo;
+		Hold hold;
+		Viewer viewer = takeManaged(req, Use.edit, null, repo, hold);
+		scope(exit) hold.release();
+		Nullable!Ref branch = findBranch(repo, Form.parse(req.payload).get("branch"));
+		string current = repo.currentBranch();
+		string error;
+		if (branch.isNull)
+			error = BRANCH_MISSING;
+		else if (current && repo.isCheckedOut(current))
+			error = "The default branch is checked out on the server, so only git can change it there.";
+		if (error)
+		{
+			putSettings(req, viewer, repo, currentSettings(repo), error);
+			return;
+		}
+		repo.switchTo(branch.get.path, viewer.account.get.name);
+		logInfo("%s changed the default branch of %s to %s", viewer.account.get.name, repo.name, branch.get.path);
+		req.redirect(HTTPStatus.seeOther, pageUrl(repo, "settings") ~ "?saved=1");
+	}
+
+	/// Rename a branch, also in pull requests, or show the settings again.
+	void renameBranch(ref HTTPRequest req)
+	{
+		import std.string : strip;
+
+		Repository repo;
+		Hold hold;
+		// NOTE: A pull request being created right now can keep the old name
+		Viewer viewer = takeManaged(req, Use.edit, null, repo, hold);
+		scope(exit) hold.release();
+		Form form = Form.parse(req.payload);
+		Settings settings = currentSettings(repo);
+		settings.branch = form.get("branch");
+		settings.branchName = form.get("name").strip;
+		Nullable!Ref branch = findBranch(repo, settings.branch);
+		Nullable!BranchName name = BranchName.parse(settings.branchName);
+		string error;
+		if (branch.isNull)
+			error = BRANCH_MISSING;
+		else if (name.isNull)
+			error = BRANCH_RULE;
+		else if (repo.renameBranch(branch.get.path, name.get, viewer.account.get.name) == false)
+			error = "Another branch is in the way of this name.";
+		if (error)
+		{
+			putSettings(req, viewer, repo, settings, error);
+			return;
+		}
+		pulls.renameBranch(repo.name, branch.get.path, name.get.toString());
+		sync.request(repo.name);
+		logInfo("%s renamed branch %s of %s to %s", viewer.account.get.name, branch.get.path, repo.name,
+			name.get.toString());
+		req.redirect(HTTPStatus.seeOther, pageUrl(repo, "settings") ~ "?saved=1");
+	}
+
+	/// Delete a branch, or show the settings again.
+	void deleteBranch(ref HTTPRequest req)
+	{
+		Repository repo;
+		Hold hold;
+		Viewer viewer = takeManaged(req, Use.edit, null, repo, hold);
+		scope(exit) hold.release();
+		Form form = Form.parse(req.payload);
+		Nullable!Ref branch = findBranch(repo, form.get("branch"));
+		string error;
+		if (branch.isNull)
+			error = BRANCH_MISSING;
+		else if (branch.get.path == repo.currentBranch())
+			error = "The default branch cannot be deleted. Choose another one first.";
+		else if (repo.isCheckedOut(branch.get.path))
+			error = "The branch is checked out on the server, so only git can delete it there.";
+		else if (form.ticked("confirm") == false)
+			error = "Tick the box to delete this branch.";
+		else if (repo.deleteBranch(branch.get.path, branch.get.commit, viewer.account.get.name) == false)
+			error = "The branch just changed, try again.";
+		if (error)
+		{
+			putSettings(req, viewer, repo, currentSettings(repo), error);
+			return;
+		}
+		// The commit is all it takes to bring it back
+		logInfo("%s deleted branch %s of %s, which was at %s", viewer.account.get.name, branch.get.path, repo.name,
+			branch.get.commit.toString());
+		req.redirect(HTTPStatus.seeOther, pageUrl(repo, "settings") ~ "?saved=1");
+	}
+
 	/// Rename the repository, or show the settings again.
 	void renameRepository(ref HTTPRequest req)
 	{
@@ -965,6 +1083,7 @@ private:
 			`<label>Description<input name="description" value="%s" maxlength="%d"></label>`~
 			`<button class="button">Save</button></form></div>`)(
 			url, settings.description, Description.LENGTH_MAX);
+		putBranches(html, repo, settings);
 		html.putf!(`<div class="panel"><h2 class="panel-title">Rename</h2>`~
 			`<form class="panel-body form" method="post" action="%s/rename">`~
 			`<label>Name<input name="name" value="%s" maxlength="100" autocomplete="off"`~
@@ -978,6 +1097,55 @@ private:
 			`within %d days.</p>`~
 			`<button class="button">Delete repository</button></form></div></main>`)(url, TRASH_DAYS);
 		replyPage(req, viewer, repo.name ~ " settings", html, error ? HTTPStatus.badRequest : HTTPStatus.ok);
+	}
+
+	/// Write the forms to manage the branches of the repository.
+	static void putBranches(ref Html html, ref const Repository repo, Settings settings)
+	{
+		string url = pageUrl(repo, "settings/branches");
+		string current = repo.currentBranch();
+		Ref[] branches, others;
+		foreach (ref Ref item; repo.refs())
+			if (item.kind == Ref.Kind.branch)
+			{
+				branches ~= item;
+				if (item.path != current)
+					others ~= item;
+			}
+		html.put(`<div class="panel" id="branches"><h2 class="panel-title">Branches</h2>`);
+		if (branches.length == 0)
+		{
+			html.putf!`<p class="panel-body">None yet. The default is going to be %s.</p></div>`(repo.headName());
+			return;
+		}
+
+		html.putf!(`<form class="panel-body form" method="post" action="%s/default">`~
+			`<label>Default branch <select name="branch" required>`)(url);
+		if (others.length == branches.length)
+			html.putf!`<option value="" selected>%s (does not exist)</option>`(repo.headName());
+		putBranchOptions(html, branches, null, null, current);
+		html.put(`</select></label><p class="muted">Shown first, and what clones start with.</p>`~
+			`<button class="button">Save</button></form>`);
+
+		html.putf!(`<form class="panel-body form" method="post" action="%s/rename">`~
+			`<label>Rename branch <select name="branch" required><option value="">Choose one</option>`)(url);
+		putBranchOptions(html, branches, null, null, settings.branch);
+		html.putf!(`</select></label><label>New name<input name="name" value="%s" maxlength="100" autocomplete="off"`~
+			` autocapitalize="none" spellcheck="false" required></label>`~
+			`<p class="muted">Pull requests follow, but clones keep using the old name.</p>`~
+			`<button class="button">Rename branch</button></form>`)(settings.branchName);
+
+		if (others.length)
+		{
+			html.putf!(`<form class="panel-body form" method="post" action="%s/delete">`~
+				`<label>Delete branch <select name="branch" required><option value="">Choose one</option>`)(url);
+			putBranchOptions(html, others, null, null, null);
+			html.put(`</select></label>`~
+				`<label class="check"><input type="checkbox" name="confirm" required> Delete this branch</label>`~
+				`<p class="muted">Changes that are nowhere else are lost. Pull requests into it cannot be merged.</p>`~
+				`<button class="button">Delete branch</button></form>`);
+		}
+		html.put(`</div>`);
 	}
 
 	/// Viewer, who has to be the owner or an admin, and the repository named in the URL.
@@ -1058,6 +1226,15 @@ void putPublicField(ref Html html, bool everyone)
 	html.put(everyone ? `<label class="check"><input type="checkbox" name="public" checked>` :
 		`<label class="check"><input type="checkbox" name="public">`);
 	html.put(` Everyone can read, also without an account</label>`);
+}
+
+/// Branch at path, or null if there is no such one.
+Nullable!Ref findBranch(ref const Repository repo, string path)
+{
+	foreach (ref Ref item; repo.refs())
+		if (item.kind == Ref.Kind.branch && item.path == path)
+			return Nullable!Ref(item);
+	return Nullable!Ref();
 }
 
 /// Form field for what the account called id can do.
