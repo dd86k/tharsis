@@ -371,6 +371,53 @@ enum Service : string
 	push = "receive-pack",
 }
 
+/// Branches that a push cannot delete or rewrite. See tharsis.protection for the hook.
+struct Guard
+{
+	/// Absolute path of the folder with the hook
+	private string hooks;
+	/// Full names, each between colons
+	private string refs;
+
+	/// Guard for branches, with the hook in a folder.
+	static Guard of(string hooks, string[] branches)
+	{
+		string refs = ":";
+		foreach (string branch; branches)
+			refs ~= "refs/heads/" ~ branch ~ ":";
+		return Guard(hooks, refs);
+	}
+
+	/// Guard from what toString gave, or null if it is something else.
+	static Nullable!Guard parse(string hooks, string text)
+	{
+		return text.startsWith(":") && text.endsWith(":") ? nullable(Guard(hooks, text)) : Nullable!Guard();
+	}
+
+	/// Branches as text without spaces, never empty.
+	string toString() const { return refs; }
+
+	/// Throw if git cannot run the hook, as it goes on without it then.
+	void enforceHook() const
+	{
+		import std.path : buildPath;
+		string path = buildPath(hooks, "update");
+		version (Posix)
+		{
+			import core.sys.posix.unistd : access, X_OK;
+			import std.string : toStringz;
+			bool runs = access(path.toStringz, X_OK) == 0;
+		}
+		else
+		{
+			import std.file : exists;
+			bool runs = exists(path);
+		}
+		if (runs == false)
+			throw new GitException("Cannot run " ~ path ~ ", which protects branches");
+	}
+}
+
 /// Repository on disk.
 struct Repository
 {
@@ -719,15 +766,16 @@ struct Repository
 			request, environment(protocol));
 	}
 
-	/// Start answering a push request. Reflogs name pusher as the one who did it.
-	ProcessStream receivePack(File request, string pusher) const
+	/// Start answering a push request, within guard. Reflogs name pusher as the one who did it.
+	ProcessStream receivePack(File request, string pusher, Guard guard) const
 	{
-		return start(command([Service.push, "--stateless-rpc", gitDir], pushConfig()), request, identity(pusher));
+		return start(command([Service.push, "--stateless-rpc", gitDir], pushConfig(guard)), request,
+			pushVariables(pusher, guard));
 	}
 
 	/// Start answering a client on the standard input and output, as user. Pushes have
-	/// up to pushLimit bytes. Git inherits all files this process has open.
-	Pid answer(Service service, WireProtocol protocol, string user, size_t pushLimit) const
+	/// up to pushLimit bytes, and stay within guard. Git inherits all files this process has open.
+	Pid answer(Service service, WireProtocol protocol, string user, size_t pushLimit, Guard guard) const
 	{
 		import std.process : Config, spawnProcess;
 		string[] line;
@@ -739,9 +787,9 @@ struct Repository
 			variables = environment(protocol);
 			break;
 		case Service.push:
-			line = command([service, gitDir], pushConfig() ~
+			line = command([service, gitDir], pushConfig(guard) ~
 				["-c", "receive.maxInputSize=" ~ pushLimit.to!string]);
-			variables = identity(user);
+			variables = pushVariables(user, guard);
 			break;
 		}
 		return spawnProcess(line, variables, Config.inheritFDs);
@@ -910,13 +958,22 @@ private:
 		return options;
 	}
 
-	/// Options to take a push safely.
-	string[] pushConfig() const
+	/// Variables to take a push of an account with, for the hook of guard.
+	string[string] pushVariables(string account, Guard guard) const
+	{
+		string[string] variables = identity(account);
+		variables["THARSIS_PROTECTED"] = guard.refs;
+		return variables;
+	}
+
+	/// Options to take a push safely, within guard.
+	string[] pushConfig(Guard guard) const
 	{
 		import std.path : baseName;
+		guard.enforceHook();
 
 		// See tharsis.cleanup for gc, which can run a program from the configuration
-		string[] config = withoutHooks() ~ ["-c", "receive.autogc=false",
+		string[] config = withoutHooks() ~ ["-c", "core.hooksPath=" ~ guard.hooks, "-c", "receive.autogc=false",
 			// Updating a work tree runs its filters
 			"-c", "receive.denyCurrentBranch=refuse"];
 		// Left unset, git takes work trees for bare and updates the branch under them

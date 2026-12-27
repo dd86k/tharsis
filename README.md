@@ -33,6 +33,9 @@ To only look at the repositories in a folder, without accounts or pushing:
 ./tharsis --browse ~/projects
 ```
 
+Pushes cannot delete the default branch or rewrite its history. Owners can protect more
+branches in the settings of a repository, or stop protecting them.
+
 See `--help` for all options.
 
 ## Hosting
@@ -101,6 +104,8 @@ the option, there are no limits.
 ### Upkeep
 
 - **Backups:** stop the server and copy the `--data` folder, which has everything.
+- **Hook:** `hooks` in the `--data` folder protects branches. The server does not start
+  if programs cannot run there, such as with a `noexec` mount.
 - **Cleanup:** repositories get packed when they need it. Objects that nothing uses
   are removed after 2 to 3 weeks.
 - **Deleted repositories:** they stay in `repos/.trash` for 30 days. To bring one

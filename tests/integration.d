@@ -36,6 +36,7 @@ import sections.manage : testManage;
 import sections.merging : testMerging;
 import sections.pages : testPages;
 import sections.password : testPassword;
+import sections.protection : testProtection;
 import sections.pulls : testPulls;
 import sections.pushes : testPushes;
 import sections.reviewing : testReviewing;
@@ -67,6 +68,7 @@ shared static this()
 		"merging":         &testMerging,
 		"pages":           &testPages,
 		"password":        &testPassword,
+		"protection":      &testProtection,
 		"pulls":           &testPulls,
 		"pushes":          &testPushes,
 		"reviewing":       &testReviewing,

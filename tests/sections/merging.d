@@ -190,6 +190,7 @@ private void checkObstacles()
 	push("alice", "alice/tools", "feature");
 	waitFor("back again", pull, BUTTON);
 
+	status("alice", "-d", "branch=main", repos ~ "/alice/tools/settings/branches/unprotect");
 	server("config", "receive.denyDeleteCurrent", "ignore");
 	push("alice", "alice/tools", ":main");
 	has("gone", page("alice", pull), "The branch to merge into is gone.");

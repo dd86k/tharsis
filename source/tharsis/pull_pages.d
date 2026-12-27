@@ -1,6 +1,7 @@
 /// Pages to propose, review, merge, and close pull requests.
 module tharsis.pull_pages;
 
+import std.algorithm.searching : canFind;
 import std.conv : ConvException, text, to;
 import std.typecons : Nullable, nullable;
 import ddhttpd;
@@ -13,6 +14,7 @@ import tharsis.html : encodeUrl, Html;
 import tharsis.limits : VisitorLimits;
 import tharsis.locks : Hold, RepositoryLocks, Use;
 import tharsis.parts;
+import tharsis.protection : Protections;
 import tharsis.pull_sync : PullSync;
 import tharsis.pulls;
 import tharsis.web;
@@ -71,7 +73,7 @@ final class PullPages
 {
 	///
 	this(PullStore pulls, AccountStore accounts, RepositoryFinder finder, RepositoryLocks locks, PullSync sync,
-		VisitorLimits limits)
+		Protections protections, VisitorLimits limits)
 	{
 		this.limits = limits;
 		this.pulls = pulls;
@@ -79,6 +81,7 @@ final class PullPages
 		this.finder = finder;
 		this.locks = locks;
 		this.sync = sync;
+		this.protections = protections;
 	}
 
 	/// Add the pull request routes to server.
@@ -115,6 +118,7 @@ private:
 	RepositoryFinder finder;
 	RepositoryLocks locks;
 	PullSync sync;
+	Protections protections;
 	VisitorLimits limits;
 
 	/// Reply with the pull requests of a repository, by default the open ones.
@@ -448,7 +452,7 @@ private:
 		string branch = pull.sourceBranch;
 		Nullable!ObjectId tip = source.get.branch(branch);
 		if (tip.isNull || tip.get != pull.head || source.get.currentBranch() == branch ||
-			source.get.isCheckedOut(branch))
+			source.get.isCheckedOut(branch) || protections.list(source.get).canFind(branch))
 			return none;
 		foreach (ref Pull open; pulls.affectedBy(pull.source))
 			if ((open.source == pull.source && open.sourceBranch == branch) ||

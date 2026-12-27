@@ -41,7 +41,7 @@ void testBranches()
 	has("missing default", page("alice", settings), "main (does not exist)");
 
 	// Default
-	foreach (string action; ["default", "rename", "delete"])
+	foreach (string action; ["default", "protect", "unprotect", "rename", "delete"])
 	{
 		string form = "branch=trunk&name=x&confirm=on";
 		same(action ~ " as visitor", status(VISITOR, "-d", form, branches ~ "/" ~ action),

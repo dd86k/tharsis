@@ -8,7 +8,7 @@ import std.typecons : Nullable, nullable;
 import std.zlib : HeaderFormat, UnCompress;
 import ddhttpd;
 import ddlogger;
-import tharsis.git : Repository, Service, WireProtocol;
+import tharsis.git : Guard, Repository, Service, WireProtocol;
 import tharsis.locks : Hold;
 import tharsis.stream : ProcessStream;
 
@@ -241,17 +241,17 @@ void replyUploadPack(ref HTTPRequest req, ref const Repository repo, Upload uplo
 		() => repo.uploadPack(request, parseProtocol(req.header("Git-Protocol"))), ended);
 }
 
-/// Take what a client pushes as the account called pusher. Once git is done, call finish
-/// for lines to show to its user, and release hold. Can call finish again after.
-void replyReceivePack(ref HTTPRequest req, ref const Repository repo, string pusher, Upload upload, Hold hold,
-	string[] delegate() finish)
+/// Take what a client pushes as the account called pusher, within guard. Once git is done,
+/// call finish for lines to show to its user, and release hold. Can call finish again after.
+void replyReceivePack(ref HTTPRequest req, ref const Repository repo, string pusher, Guard guard, Upload upload,
+	Hold hold, string[] delegate() finish)
 {
 	scope(failure) hold.release();
 	File request = upload.finish();
 	// Git tries its login using an empty request before a big push
 	if (upload.length > "0000".length)
 		logInfo("%s sent %d bytes to push to %s", pusher, upload.length, repo.name);
-	replyProcess(req, Service.push, () => repo.receivePack(request, pusher), ()
+	replyProcess(req, Service.push, () => repo.receivePack(request, pusher, guard), ()
 	{
 		// The client could be gone before the end of the reply
 		scope(exit) hold.release();

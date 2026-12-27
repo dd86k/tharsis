@@ -61,6 +61,7 @@ private void checkGit(string local)
 	same("shallow", git(work ~ "/shallow", "rev-list", "--count", "HEAD"), "1");
 	git(local, "commit", "-q", "--amend", "--allow-empty", "-m", "Changed again");
 	refused("push over changes", "non-fast-forward", "git", "-C", local, "push", origin, "HEAD:main");
+	status("alice", "-d", "branch=main", url ~ "/repos/alice/tools/settings/branches/unprotect");
 	ok("force push", "git", "-C", local, "push", "-q", "--force", origin, "HEAD:main");
 	has("force pushed", page("alice", tools), "Changed again");
 	ok("push branch", "git", "-C", local, "push", "-q", origin, "HEAD:topic");

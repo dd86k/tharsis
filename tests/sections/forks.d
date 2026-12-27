@@ -22,6 +22,7 @@ void testForks()
 	ok("push", "git", "-C", local, "push", "-q", remote("alice", "alice/tools"), "HEAD:main", "HEAD:topic", "HEAD:v1");
 	run(["git", "-C", local, "commit", "-q", "--amend", "-m", "Rewritten change"]);
 	git(local, "tag", "-a", "-m", "Release", "v2");
+	status("alice", "-d", "branch=main", repos ~ "/alice/tools/settings/branches/unprotect");
 	ok("push again", "git", "-C", local, "push", "-qf", remote("alice", "alice/tools"),
 		"HEAD:main", "HEAD:topic", ":v1", "v2");
 	git(origin, "update-ref", "refs/notes/hidden", "main");

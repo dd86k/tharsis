@@ -137,6 +137,13 @@ private:
 		CREATE INDEX pull_events_by_pull ON pull_events (pull);
 		CREATE INDEX pull_events_by_thread ON pull_events (thread);
 		CREATE INDEX pull_events_by_author ON pull_events (author);`,
+		// Branches without a rule are protected only while they are the default
+		`CREATE TABLE branch_rules (
+			repository INTEGER NOT NULL REFERENCES repositories ON DELETE CASCADE,
+			branch TEXT NOT NULL,
+			protected INTEGER NOT NULL,
+			PRIMARY KEY (repository, branch)
+		);`,
 	];
 
 	/// Bring the database at path to the current schema.
@@ -184,6 +191,15 @@ unittest
 	storage.close();
 	storage = new Storage(path);
 	assert(count(storage) == 1);
+	storage.close();
+
+	// From the first schema
+	Database old = Database(path);
+	old.run("DROP TABLE branch_rules; PRAGMA user_version = 6");
+	old.close();
+	storage = new Storage(path);
+	assert(count(storage) == 1);
+	storage.database.run("INSERT INTO branch_rules VALUES (1, 'main', 1)");
 	storage.close();
 
 	foreach (string wrong; ["1", "5", "1000", "-1"])

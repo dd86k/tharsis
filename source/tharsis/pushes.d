@@ -9,6 +9,7 @@ import tharsis.finder : RepositoryFinder;
 import tharsis.git;
 import tharsis.html : encodeUrl;
 import tharsis.parts : pageUrl;
+import tharsis.protection : Protections;
 import tharsis.pull_sync : PullSync;
 import tharsis.pulls : Pull, PullStore;
 import tharsis.web : Viewer;
@@ -17,12 +18,13 @@ import tharsis.web : Viewer;
 final class Pushes
 {
 	///
-	this(AccountStore accounts, RepositoryFinder finder, PullStore pulls, PullSync sync)
+	this(AccountStore accounts, RepositoryFinder finder, PullStore pulls, PullSync sync, Protections protections)
 	{
 		this.accounts = accounts;
 		this.finder = finder;
 		this.pulls = pulls;
 		this.sync = sync;
+		this.protections = protections;
 	}
 
 	/// Look at repo before the account called user pushes to it. Links start with site,
@@ -37,11 +39,15 @@ private:
 	RepositoryFinder finder;
 	PullStore pulls;
 	PullSync sync;
+	Protections protections;
 }
 
 /// Push being taken.
 final class Push
 {
+	/// What it has to leave alone.
+	const Guard guard;
+
 	/// Handle what changed, once git is done. Lines to show to the user, only the first time.
 	string[] finish()
 	{
@@ -77,6 +83,7 @@ private:
 		this.repo = repo;
 		this.user = user;
 		this.site = site;
+		guard = all.protections.guard(repo);
 		foreach (ref Ref branch; branches())
 			before[branch.path] = branch.commit;
 	}

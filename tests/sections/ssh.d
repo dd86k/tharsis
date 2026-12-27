@@ -153,6 +153,15 @@ void testGit()
 	foreach (string command; ["", "sh", "git gc 'alice/tools'", "git-upload-pack 'alice/tools'; id"])
 		check(format("run '%s'", command), finish(start(["sh", alice, command])).status == 1, "was accepted");
 
+	string other = git(local, "commit-tree", "-m", "Other", "HEAD^{tree}");
+	fails("rewrite the default", "remote: main is protected", alice, "-C", local, "push", "-f", remote,
+		other ~ ":main");
+	// Git would go on without the hook
+	string hook = data ~ "/hooks/update";
+	run(["chmod", "-x", hook]);
+	fails("push without the hook", "which protects branches", alice, "-C", local, "push", remote, "HEAD:free");
+	run(["chmod", "+x", hook]);
+
 	// Hooks of the repository, which is not trusted
 	string hooks = data ~ "/repos/alice/tools/hooks";
 	mkdirRecurse(hooks);
@@ -197,6 +206,8 @@ void testGit()
 	string tip = git(local, "rev-parse", "HEAD");
 	eventually(() => finish(start(["git", "-C", repository, "cat-file", "-e", tip])).status == 0);
 	same("delete while pushing", status("alice", "-d", "confirm=on", tools ~ "/settings/delete"), "409");
+	same("protect while pushing", status("alice", "-d", "branch=feature", tools ~ "/settings/branches/protect"),
+		"409");
 	remove(lock);
 	ok("slow push", finish(push));
 	string answer;

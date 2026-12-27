@@ -15,6 +15,7 @@ import tharsis.html : encodeUrl, Html;
 import tharsis.limits : CloneSlot, VisitorLimited, VisitorLimits;
 import tharsis.locks : Hold, RepositoryLocks, Use;
 import tharsis.parts;
+import tharsis.protection : Protections;
 import tharsis.pull_sync : PullSync;
 import tharsis.pulls : PullStore;
 import tharsis.pushes : Push, Pushes;
@@ -72,13 +73,14 @@ class Forge
 	/// Without, everyone can read everything, and nobody can push. Pushes have
 	/// up to pushLimit bytes. sshUrl is shown to accounts unless null.
 	this(RepositoryStore store, AccountStore accounts, RepositoryFinder finder, RepositoryLocks locks,
-		Copies copies, PullStore pulls, PullSync sync, Pushes pushes, VisitorLimits limits, size_t pushLimit,
-		Nullable!SshUrl sshUrl)
+		Copies copies, PullStore pulls, PullSync sync, Pushes pushes, Protections protections, VisitorLimits limits,
+		size_t pushLimit, Nullable!SshUrl sshUrl)
 	{
 		this.pulls = pulls;
 		this.sshUrl = sshUrl;
 		this.sync = sync;
 		this.pushes = pushes;
+		this.protections = protections;
 		this.limits = limits;
 		this.store = store;
 		this.accounts = accounts;
@@ -123,6 +125,8 @@ class Forge
 			form(repo ~ "/settings", &changeSettings);
 			form(repo ~ "/settings/description", &describeRepository);
 			form(repo ~ "/settings/branches/default", &chooseBranch);
+			form(repo ~ "/settings/branches/protect", (ref HTTPRequest req) => protectBranch(req, true));
+			form(repo ~ "/settings/branches/unprotect", (ref HTTPRequest req) => protectBranch(req, false));
 			form(repo ~ "/settings/branches/rename", &renameBranch);
 			form(repo ~ "/settings/branches/delete", &deleteBranch);
 			form(repo ~ "/settings/rename", &renameRepository);
@@ -147,6 +151,8 @@ private:
 	PullSync sync;
 	/// Null when browsing a folder
 	Pushes pushes;
+	/// Null when browsing a folder
+	Protections protections;
 	VisitorLimits limits;
 	size_t pushLimit;
 	Nullable!SshUrl sshUrl;
@@ -863,7 +869,7 @@ private:
 		if (findForGit(req, Service.push, repo, user))
 		{
 			Push push = pushes.begin(repo, user, siteUrl(req));
-			replyReceivePack(req, repo, user, upload, hold, &push.finish);
+			replyReceivePack(req, repo, user, push.guard, upload, hold, &push.finish);
 		}
 		else
 			hold.release();
@@ -964,6 +970,27 @@ private:
 		req.redirect(HTTPStatus.seeOther, pageUrl(repo, "settings") ~ "?saved=1");
 	}
 
+	/// Protect a branch, or stop that, or show the settings again.
+	void protectBranch(ref HTTPRequest req, bool on)
+	{
+		Repository repo;
+		Hold hold;
+		// Pushes keep the rules they started with, so there can be none
+		Viewer viewer = takeManaged(req, Use.own, null, repo, hold);
+		scope(exit) hold.release();
+		string branch = Form.parse(req.payload).get("branch");
+		// Those that are gone can still have a rule to remove
+		if (findBranch(repo, branch).isNull && (on || protections.list(repo).canFind(branch) == false))
+		{
+			putSettings(req, viewer, repo, currentSettings(repo), BRANCH_MISSING);
+			return;
+		}
+		protections.set(repo.name, branch, on);
+		logInfo("%s %s branch %s of %s", viewer.account.get.name, on ? "protected" : "stopped protecting", branch,
+			repo.name);
+		req.redirect(HTTPStatus.seeOther, pageUrl(repo, "settings") ~ "?saved=1");
+	}
+
 	/// Rename a branch, also in pull requests, or show the settings again.
 	void renameBranch(ref HTTPRequest req)
 	{
@@ -993,6 +1020,7 @@ private:
 			return;
 		}
 		pulls.renameBranch(repo.name, branch.get.path, name.get.toString());
+		protections.rename(repo.name, branch.get.path, name.get.toString());
 		sync.request(repo.name);
 		logInfo("%s renamed branch %s of %s to %s", viewer.account.get.name, branch.get.path, repo.name,
 			name.get.toString());
@@ -1013,6 +1041,8 @@ private:
 			error = BRANCH_MISSING;
 		else if (branch.get.path == repo.currentBranch())
 			error = "The default branch cannot be deleted. Choose another one first.";
+		else if (protections.list(repo).canFind(branch.get.path))
+			error = "The branch is protected. Stop protecting it first.";
 		else if (repo.isCheckedOut(branch.get.path))
 			error = "The branch is checked out on the server, so only git can delete it there.";
 		else if (form.ticked("confirm") == false)
@@ -1024,6 +1054,7 @@ private:
 			putSettings(req, viewer, repo, currentSettings(repo), error);
 			return;
 		}
+		protections.forget(repo.name, branch.get.path);
 		// The commit is all it takes to bring it back
 		logInfo("%s deleted branch %s of %s, which was at %s", viewer.account.get.name, branch.get.path, repo.name,
 			branch.get.commit.toString());
@@ -1111,7 +1142,7 @@ private:
 			`<label>Description<input name="description" value="%s" maxlength="%d"></label>`~
 			`<button class="button">Save</button></form></div>`)(
 			url, settings.description, Description.LENGTH_MAX);
-		putBranches(html, repo, settings);
+		putBranches(html, repo, protections.list(repo), settings);
 		html.putf!(`<div class="panel"><h2 class="panel-title">Rename</h2>`~
 			`<form class="panel-body form" method="post" action="%s/rename">`~
 			`<label>Name<input name="name" value="%s" maxlength="100" autocomplete="off"`~
@@ -1127,18 +1158,20 @@ private:
 		replyPage(req, viewer, repo.name ~ " settings", html, error ? HTTPStatus.badRequest : HTTPStatus.ok);
 	}
 
-	/// Write the forms to manage the branches of the repository.
-	static void putBranches(ref Html html, ref const Repository repo, Settings settings)
+	/// Write the forms to manage the branches of the repository, of which some are guarded.
+	static void putBranches(ref Html html, ref const Repository repo, string[] guarded, Settings settings)
 	{
 		string url = pageUrl(repo, "settings/branches");
 		string current = repo.currentBranch();
-		Ref[] branches, others;
+		Ref[] branches, others, loose;
 		foreach (ref Ref item; repo.refs())
 			if (item.kind == Ref.Kind.branch)
 			{
 				branches ~= item;
 				if (item.path != current)
 					others ~= item;
+				if (guarded.canFind(item.path) == false)
+					loose ~= item;
 			}
 		html.put(`<div class="panel" id="branches"><h2 class="panel-title">Branches</h2>`);
 		if (branches.length == 0)
@@ -1154,6 +1187,26 @@ private:
 		putBranchOptions(html, branches, null, null, current);
 		html.put(`</select></label><p class="muted">Shown first, and what clones start with.</p>`~
 			`<button class="button">Save</button></form>`);
+
+		if (guarded.length)
+		{
+			html.put(`<div class="scroll"><table class="list"><thead><tr><th>Protected branch</th><th></th></tr>`~
+				`</thead><tbody>`);
+			foreach (string branch; guarded)
+				html.putf!(`<tr><td>%s</td><td><form method="post" action="%s/unprotect">`~
+					`<input type="hidden" name="branch" value="%s">`~
+					`<button class="button">Stop protecting</button></form></td></tr>`)(branch, url, branch);
+			html.put(`</tbody></table></div>`);
+		}
+		if (loose.length)
+		{
+			html.putf!(`<form class="panel-body form" method="post" action="%s/protect">`~
+				`<label>Protect branch <select name="branch" required><option value="">Choose one</option>`)(url);
+			putBranchOptions(html, loose, null, null, null);
+			html.put(`</select></label>`~
+				`<p class="muted">Nobody can delete it, or rewrite its history with a force push.</p>`~
+				`<button class="button">Protect branch</button></form>`);
+		}
 
 		html.putf!(`<form class="panel-body form" method="post" action="%s/rename">`~
 			`<label>Rename branch <select name="branch" required><option value="">Choose one</option>`)(url);

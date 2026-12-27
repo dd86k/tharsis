@@ -8,7 +8,7 @@
 module tharsis.ssh;
 
 import std.typecons : Nullable, nullable;
-import tharsis.git : cut, Repository, Service, WireProtocol;
+import tharsis.git : cut, Guard, Repository, Service, WireProtocol;
 import tharsis.transport : parseProtocol, parseService;
 
 /// Address that users reach sshd at, like "ssh://git@example.org:2222".
@@ -109,6 +109,7 @@ import ddlogger;
 import tharsis.accounts : Access, Account, AccountStore;
 import tharsis.finder : RepositoryFinder;
 import tharsis.locks : Hold, RepositoryBusy, RepositoryLocks, Use;
+import tharsis.protection : hooksPath;
 import tharsis.pushes : Push, Pushes;
 import tharsis.ssh_key : SshKey;
 import tharsis.store : RepositoryStore;
@@ -117,8 +118,8 @@ import tharsis.web : Viewer;
 /// Answers the programs that sshd runs. Each request is a line:
 ///
 /// "key BASE64" gets the ID of that key, or an empty line.
-/// "session ID SERVICE PATH" gets "ok LIMIT USER NAME" or "no REASON". After a push, a line
-/// with anything gets lines to show to the user.
+/// "session ID SERVICE PATH" gets "ok LIMIT USER GUARD NAME" or "no REASON", where GUARD
+/// is empty besides for pushes. After a push, a line with anything gets lines to show to the user.
 final class SshServer
 {
 	/// Listen in the data folder. Pushes have up to pushLimit bytes. Links to pages start
@@ -269,7 +270,8 @@ private:
 			logInfo("%s pushes to %s over SSH", grant.user, grant.repository);
 			push = pushes.begin(finder.byName(grant.repository).get, grant.user, site);
 		}
-		writeLine(peer, text("ok ", pushLimit, " ", grant.user, " ", grant.repository));
+		writeLine(peer, text("ok ", pushLimit, " ", grant.user, " ", push ? push.guard.toString() : null, " ",
+			grant.repository));
 		bool asked = waitForEnd(peer);
 		if (push is null)
 			return;
@@ -355,13 +357,18 @@ int runSession(string data, RepositoryStore store, long key)
 	}
 	size_t limit = cut(answer, ' ').to!size_t;
 	string user = cut(answer, ' ');
+	string refs = cut(answer, ' ');
 	string folder = answer;
 	Account owner = Account(0, cut(folder, '/'));
 	Nullable!Repository repo = store.ownedBy(owner).find(folder);
 	if (repo.isNull)
 		throw new Exception("Repository not found");
 
-	Pid pid = repo.get.answer(command.get.service, parseProtocol(environment.get("GIT_PROTOCOL")), user, limit);
+	Nullable!Guard guard = Guard.parse(hooksPath(data), refs);
+	if (guard.isNull && command.get.service == Service.push)
+		throw new Exception("The server failed");
+	Pid pid = repo.get.answer(command.get.service, parseProtocol(environment.get("GIT_PROTOCOL")), user, limit,
+		guard.get(Guard()));
 	Semaphore over = new Semaphore();
 	Thread watch = new Thread({ if (over.wait(PATIENCE) == false) kill(pid); });
 	watch.start();
@@ -448,8 +455,8 @@ size_t receive(Socket socket, ubyte[] buffer)
 string readLine(Socket socket)
 {
 	import std.string : indexOf;
-	/// Fits the longest key, or a path.
-	enum size_t LENGTH_MAX = 16 * 1024;
+	/// Fits the longest key, or many protected branches.
+	enum size_t LENGTH_MAX = 64 * 1024;
 	string line;
 	ubyte[] buffer = new ubyte[](1024);
 	while (line.length < LENGTH_MAX)

@@ -17,6 +17,7 @@ import tharsis.html : encodeUrl, Html, renderPage;
 import tharsis.limits : LimitRules, VisitorLimited, VisitorLimits;
 import tharsis.locks : RepositoryBusy, RepositoryLocks;
 import tharsis.pull_pages : PullPages;
+import tharsis.protection : Protections;
 import tharsis.pull_sync : PullSync;
 import tharsis.pulls : PullStore;
 import tharsis.pushes : Pushes;
@@ -44,10 +45,11 @@ private immutable string ROBOTS = import("robots.txt");
 
 /// Create the server with all routes set, not started. With accounts, kept in
 /// storage, store has a folder of repositories for each. Without, both are null, and
-/// it is only for browsing. Pushes have up to pushLimit bytes. Repositories with
+/// it is only for browsing. Pushes have up to pushLimit bytes, and a hook in the folder
+/// called data. Repositories with
 /// accounts get cleaned up, and their trash emptied, if cleanup is set. Visitors
 /// without an account have the limits of rules. With sshUrl, accounts can also use SSH,
-/// through a socket in the folder called data, and get links to webUrl unless null.
+/// through a socket in that folder, and get links to webUrl unless null.
 HTTPServer createServer(RepositoryStore store, Storage storage, AccountStore accounts, size_t pushLimit, bool cleanup,
 	LimitRules rules, Nullable!SshUrl sshUrl, Nullable!WebUrl webUrl, string data)
 {
@@ -65,13 +67,15 @@ HTTPServer createServer(RepositoryStore store, Storage storage, AccountStore acc
 	PullStore pulls;
 	PullSync sync;
 	Pushes pushes;
+	Protections protections;
 	if (accounts)
 	{
+		protections = new Protections(storage, accounts, data);
 		pulls = new PullStore(storage, accounts);
 		sync = new PullSync(pulls, finder, locks);
-		pushes = new Pushes(accounts, finder, pulls, sync);
+		pushes = new Pushes(accounts, finder, pulls, sync, protections);
 		new AccountPages(accounts, store, locks, sshUrl.isNull == false).addRoutes(server);
-		new PullPages(pulls, accounts, finder, locks, sync, limits).addRoutes(server);
+		new PullPages(pulls, accounts, finder, locks, sync, protections, limits).addRoutes(server);
 		if (cleanup)
 			new Cleaner(store, finder, pulls, locks);
 		version (Posix)
@@ -79,7 +83,7 @@ HTTPServer createServer(RepositoryStore store, Storage storage, AccountStore acc
 				new SshServer(data, accounts, finder, locks, pushes, pushLimit,
 					webUrl.isNull ? null : webUrl.get.toString());
 	}
-	new Forge(store, accounts, finder, locks, copies, pulls, sync, pushes, limits, pushLimit, sshUrl)
+	new Forge(store, accounts, finder, locks, copies, pulls, sync, pushes, protections, limits, pushLimit, sshUrl)
 		.addRoutes(server);
 	return server;
 }
