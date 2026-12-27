@@ -29,6 +29,7 @@ import sections.create : testCreate;
 import sections.deleteaccounts : testDeleteAccounts;
 import sections.forks : testForks;
 import sections.guessing : testGuessing;
+import sections.history : testHistory;
 import sections.limits : testLimits;
 import sections.login : testLogin;
 import sections.manage : testManage;
@@ -36,6 +37,7 @@ import sections.merging : testMerging;
 import sections.pages : testPages;
 import sections.password : testPassword;
 import sections.pulls : testPulls;
+import sections.pushes : testPushes;
 import sections.reviewing : testReviewing;
 import sections.settings : testSettings;
 import sections.ssh : testSsh;
@@ -58,6 +60,7 @@ shared static this()
 		"delete-accounts": &testDeleteAccounts,
 		"forks":           &testForks,
 		"guessing":        &testGuessing,
+		"history":         &testHistory,
 		"limits":          &testLimits,
 		"login":           &testLogin,
 		"manage":          &testManage,
@@ -65,6 +68,7 @@ shared static this()
 		"pages":           &testPages,
 		"password":        &testPassword,
 		"pulls":           &testPulls,
+		"pushes":          &testPushes,
 		"reviewing":       &testReviewing,
 		"settings":        &testSettings,
 		"ssh":             &testSsh,

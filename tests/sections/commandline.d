@@ -26,6 +26,10 @@ void testCommandLine()
 	refused("SSH without data", "needs --data", binary, "--port", "0", "--browse", projects,
 		"--ssh-url", "ssh://git@a");
 	refused("bad SSH address", "address like", binary, "--port", "0", "--data", folder, "--ssh-url", "git@a:b");
+	refused("web address without SSH", "needs --ssh-url", binary, "--port", "0", "--data", folder,
+		"--web-url", "https://a");
+	refused("bad web address", "address like", binary, "--port", "0", "--data", folder, "--ssh-url", "ssh://git@a",
+		"--web-url", "https://a/b");
 	ok("help", binary, "--help");
 	check("nothing created", exists(folder) == false, "there is a data folder");
 

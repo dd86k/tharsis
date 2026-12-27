@@ -17,6 +17,7 @@ import tharsis.locks : Hold, RepositoryLocks, Use;
 import tharsis.parts;
 import tharsis.pull_sync : PullSync;
 import tharsis.pulls : PullStore;
+import tharsis.pushes : Push, Pushes;
 import tharsis.ssh : SshUrl;
 import tharsis.store : PendingRepository, RepositoryName, RepositoryStore, TRASH_DAYS;
 import tharsis.transport : isCompressed, Login, parseLogin, parseService, replyAdvertisement,
@@ -71,12 +72,13 @@ class Forge
 	/// Without, everyone can read everything, and nobody can push. Pushes have
 	/// up to pushLimit bytes. sshUrl is shown to accounts unless null.
 	this(RepositoryStore store, AccountStore accounts, RepositoryFinder finder, RepositoryLocks locks,
-		Copies copies, PullStore pulls, PullSync sync, VisitorLimits limits, size_t pushLimit,
+		Copies copies, PullStore pulls, PullSync sync, Pushes pushes, VisitorLimits limits, size_t pushLimit,
 		Nullable!SshUrl sshUrl)
 	{
 		this.pulls = pulls;
 		this.sshUrl = sshUrl;
 		this.sync = sync;
+		this.pushes = pushes;
 		this.limits = limits;
 		this.store = store;
 		this.accounts = accounts;
@@ -143,6 +145,8 @@ private:
 	PullStore pulls;
 	/// Null when browsing a folder
 	PullSync sync;
+	/// Null when browsing a folder
+	Pushes pushes;
 	VisitorLimits limits;
 	size_t pushLimit;
 	Nullable!SshUrl sshUrl;
@@ -495,13 +499,15 @@ private:
 		replyPage(req, viewer, repo.name, html);
 	}
 
-	/// Reply with a page of commits from the "at" revision.
+	/// Reply with a page of commits from the "at" revision, only those that changed the "path"
+	/// argument unless it is the root.
 	void replyChangelog(ref HTTPRequest req)
 	{
 		Viewer viewer = identify(req, accounts);
 		Repository repo = finder.find(req, viewer);
 		Nullable!Target found = findTarget(req, repo);
-		string title = repo.name ~ " changelog";
+		TreePath path = findPath(req);
+		string title = path.isRoot ? repo.name ~ " changelog" : text(repo.name, "/", path, " history");
 		if (found.isNull)
 		{
 			Html html = startPage(viewer, repo, Tab.changelog, null);
@@ -513,25 +519,42 @@ private:
 		Target target = found.get;
 		size_t page = pageNumber(req);
 		// One more to know if there is a next page
-		Commit[] commits = repo.log(target.commit, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE);
+		Commit[] commits = repo.log(target.commit, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE, path);
 		bool more = commits.length > PAGE_SIZE;
 		if (more)
 			commits = commits[0 .. PAGE_SIZE];
 		Ref[] refs = repo.refs();
 
 		Html html = startPage(viewer, repo, Tab.changelog, target.name);
-		html.putf!`<div class="panel"><div class="panel-title"><h1>Changelog of %s</h1>`(target.name);
+		html.put(`<div class="panel"><div class="panel-title"><h1>`);
 		string head = repo.headName();
-		if (target.name != head)
+		if (path.isRoot)
+			html.putf!`Changelog of %s</h1>`(target.name);
+		else
+		{
+			html.put(`History of `);
+			putBreadcrumbs(html, repo, target, path);
+			html.put(`</h1>`);
+		}
+		if (path.isRoot && target.name != head)
 			html.putf!`<a class="button" href="%s">Compare with %s</a>`(compareUrl(repo, target.name, head), head);
-		putSwitcher(html, pageUrl(repo, "changelog"), refs, target.name, TreePath());
+		putSwitcher(html, pageUrl(repo, "changelog"), refs, target.name, path);
 		html.put(`</div>`);
 		if (commits.length)
-			putCommits(html, repo, commits, refs, true);
+			putCommits(html, repo, commits, refs, path.isRoot, path.isRoot ? null : anchor(path.toString()));
 		else
-			html.put(`<p class="panel-body">No more changesets.</p>`);
+			html.putf!`<p class="panel-body">%s</p>`(
+				page > 1 ? "No more changesets." : "No changesets have this path.");
+		if (path.isRoot == false && commits.length && more == false)
+		{
+			Commit first = commits[$ - 1];
+			Nullable!TreePath old = repo.renamedFrom(first, path);
+			if (old.isNull == false)
+				html.putf!`<p class="panel-body">It was <a href="%s">%s</a> before that.</p>`(
+					fileUrl(repo, "changelog", first.parents[0].toString(), old.get), old.get.toString());
+		}
 		html.put(`</div><p class="pager">`);
-		string url = pageUrl(repo, "changelog") ~ "?at=" ~ encodeUrl(target.name) ~ "&page=";
+		string url = fileUrl(repo, "changelog", target.name, path) ~ "&page=";
 		if (page > 1)
 			html.putf!`<a class="button" href="%s%d">&laquo; Newer</a> `(url, page - 1);
 		if (more)
@@ -653,6 +676,8 @@ private:
 		html.put(`<div class="panel"><div class="panel-title"><h1>`);
 		putBreadcrumbs(html, repo, target, path);
 		html.put(`</h1>`);
+		if (path.isRoot == false)
+			html.putf!`<a class="button" href="%s">History</a>`(fileUrl(repo, "changelog", target.name, path));
 		putSwitcher(html, pageUrl(repo, "files"), repo.refs(), target.name, path);
 		html.put(`</div>`);
 		final switch (entry.kind)
@@ -836,7 +861,10 @@ private:
 		scope(failure) hold.release();
 		// It could be gone, or not theirs to push to, after waiting
 		if (findForGit(req, Service.push, repo, user))
-			replyReceivePack(req, repo, user, upload, hold, () => sync.request(repo.name));
+		{
+			Push push = pushes.begin(repo, user, siteUrl(req));
+			replyReceivePack(req, repo, user, upload, hold, &push.finish);
+		}
 		else
 			hold.release();
 	}

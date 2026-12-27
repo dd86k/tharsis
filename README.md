@@ -82,10 +82,11 @@ Match User git
 Start the server as that user, with the address that others reach sshd at:
 
 ```
-tharsis --data /home/git/forge --ssh-url ssh://git@git.example.org
+tharsis --data /home/git/forge --ssh-url ssh://git@git.example.org --web-url https://git.example.org
 ```
 
-With another port, that is `ssh://git@git.example.org:2222`.
+With another port, that is `ssh://git@git.example.org:2222`. `--web-url` is the address of
+the pages, for the pull request links that Git shows after a push.
 
 ### Visitor limits
 

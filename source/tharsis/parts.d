@@ -120,6 +120,12 @@ string fileUrl(ref const Repository repo, string page, string at, TreePath path)
 	return path.isRoot ? url : url ~ "&path=" ~ encodeUrl(path.toString());
 }
 
+/// URL of a commit, at the element called place unless null.
+string commitUrl(ref const Repository repo, ref const ObjectId id, string place = null)
+{
+	return text(pageUrl(repo, "changeset/"), id.toString(), place ? "#" : null, place);
+}
+
 /// URL comparing two revisions.
 string compareUrl(ref const Repository repo, string from, string into)
 {
@@ -199,11 +205,10 @@ void putAge(ref Html html, SysTime time)
 		formatAge(Clock.currTime.toUnixTime - time.toUnixTime));
 }
 
-/// Write a short hash linking to its commit.
-void putHash(ref Html html, ref const Repository repo, ref const ObjectId id)
+/// Write a short hash linking to its commit, at the element called place unless null.
+void putHash(ref Html html, ref const Repository repo, ref const ObjectId id, string place = null)
 {
-	html.putf!`<a class="hash" href="%s/%s">%s</a>`(
-		pageUrl(repo, "changeset"), id.toString(), id.brief);
+	html.putf!`<a class="hash" href="%s">%s</a>`(commitUrl(repo, id, place), id.brief);
 }
 
 /// Write a branch or tag label linking to its changelog.
@@ -214,9 +219,10 @@ void putLabel(ref Html html, ref const Repository repo, ref const Ref item)
 		pageUrl(repo, "changelog"), encodeUrl(item.name), item.name);
 }
 
-/// Write a table of commits, with or without their graph.
+/// Write a table of commits, with or without their graph. Links go to the element called
+/// place in the page of each, unless null.
 void putCommits(ref Html html, ref const Repository repo, Commit[] commits,
-	Ref[] refs, bool graph)
+	Ref[] refs, bool graph, string place = null)
 {
 	html.put(`<div class="scroll"><table class="list commits"><thead><tr>`);
 	if (graph)
@@ -232,13 +238,13 @@ void putCommits(ref Html html, ref const Repository repo, Commit[] commits,
 			html.put(`</div></td>`);
 		}
 		html.put(`<td>`);
-		putHash(html, repo, commit.id);
+		putHash(html, repo, commit.id, place);
 		html.put(`</td><td class="clip">`);
 		foreach (ref Ref item; refs)
 			if (item.commit == commit.id)
 				putLabel(html, repo, item);
-		html.putf!`<a class="subject" href="%s/%s">%s</a></td><td class="author">%s</td><td>`(
-			pageUrl(repo, "changeset"), commit.id.toString(),
+		html.putf!`<a class="subject" href="%s">%s</a></td><td class="author">%s</td><td>`(
+			commitUrl(repo, commit.id, place),
 			commit.subject.length ? commit.subject : "(no message)", commit.author);
 		putAge(html, commit.time);
 		html.put(`</td></tr>`);

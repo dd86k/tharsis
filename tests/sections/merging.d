@@ -25,6 +25,7 @@ void testMerging()
 	checkConflicts();
 	checkObstacles();
 	checkPartly();
+	checkLeftovers();
 	checkNames();
 	checkPrograms();
 	checkAtOnce();
@@ -223,6 +224,59 @@ private void checkPartly()
 	server("update-ref", "refs/heads/main", first);
 	same("merge the rest", merge("alice", pull), "303 " ~ pull);
 	has("only the rest", page(VISITOR, pull), "wants to merge 1 changeset ");
+}
+
+/// Check deleting branches once they are merged.
+private void checkLeftovers()
+{
+	enum DELETE = "Delete branch</button>";
+	string send(string user, string pull)
+	{
+		return status(user, "-d", "", pull ~ "/delete-branch");
+	}
+
+	branch("Bob", "Bob/tools", "leftover", "leftover");
+	string pull = open("Bob", "Bob/tools", "leftover");
+	lacks("delete while open", page("Bob", pull), DELETE);
+	same("delete while open", send("Bob", pull), "400");
+	merge("alice", pull);
+	has("button for who can push", page("Bob", pull), DELETE);
+	foreach (string user; ["alice", VISITOR])
+		lacks("button for '" ~ user ~ "'", page(user, pull), DELETE);
+	same("delete as visitor", send(VISITOR, pull)[0 .. 3], "303");
+	same("delete that of another", send("alice", pull), "403");
+	same("delete from elsewhere", status("Bob", "-H", "Origin: http://evil", "-d", "", pull ~ "/delete-branch"), "403");
+	string fork = data ~ "/repos/Bob/tools";
+	has("still there", git(fork, "for-each-ref"), "refs/heads/leftover\n");
+	same("delete", send("Bob", pull), "303 " ~ pull);
+	lacks("deleted", git(fork, "for-each-ref"), "refs/heads/leftover\n");
+	string content = page("Bob", pull);
+	lacks("button once deleted", content, DELETE);
+	has("keeps its changes", content, "<td>+text</td>");
+	same("delete again", send("Bob", pull), "400");
+
+	// Moved on, or needed by another
+	branch("alice", "alice/tools", "reused", "reused");
+	pull = open("alice", "alice/tools", "reused");
+	merge("alice", pull);
+	string head = git(local, "rev-parse", "HEAD");
+	change("reused", "more");
+	push("alice", "alice/tools", "reused");
+	lacks("button once it moved", page("alice", pull), DELETE);
+	same("delete once it moved", send("alice", pull), "400");
+	push("alice", "alice/tools", head ~ ":refs/heads/reused");
+	has("button once it is back", page("alice", pull), DELETE);
+	branch("alice", "alice/tools", "onto", "onto");
+	last++;
+	string onto = format("%s/%d", pulls, last);
+	same("create onto", propose("alice", "alice/tools", "onto", "alice/tools:reused"), "303 " ~ onto);
+	lacks("button when needed", page("alice", pull), DELETE);
+	same("delete when needed", send("alice", pull), "400");
+	status("alice", "-d", "", onto ~ "/close");
+	server("symbolic-ref", "HEAD", "refs/heads/reused");
+	lacks("button for the default", page("alice", pull), DELETE);
+	server("symbolic-ref", "HEAD", "refs/heads/main");
+	same("delete within", send("alice", pull), "303 " ~ pull);
 }
 
 /// Check that commits do not name private repositories.

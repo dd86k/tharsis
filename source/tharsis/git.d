@@ -488,10 +488,23 @@ struct Repository
 		return revision.isNull ? Nullable!ObjectId() : resolve(revision.get);
 	}
 
-	/// Up to count commits reachable from start, newest first.
-	Commit[] log(ObjectId start, size_t count, size_t skip = 0) const
+	/// Up to count commits reachable from start, newest first. Only those that changed path,
+	/// unless it is the root.
+	Commit[] log(ObjectId start, size_t count, size_t skip = 0, TreePath path = TreePath()) const
 	{
-		return log([start.toString()], count, skip);
+		return log([start.toString()], count, skip, path);
+	}
+
+	/// Path of a file before commit renamed it to path, or null if it did not, or if it is a merge.
+	Nullable!TreePath renamedFrom(ref const Commit commit, TreePath path) const
+	{
+		if (commit.parents.length != 1)
+			return Nullable!TreePath();
+		string[string] moves = parseMoves(run(diffCommand(commit.span, ["--name-status", "-z", "--diff-filter=R"])));
+		foreach (string before, string after; moves)
+			if (after == path.toString())
+				return TreePath.parse(before);
+		return Nullable!TreePath();
 	}
 
 	/// Up to count commits reachable from start but not from other, newest first.
@@ -864,13 +877,20 @@ private:
 		return cut(path, '\n');
 	}
 
-	/// Up to count commits of a range, newest first.
-	Commit[] log(string[] range, size_t count, size_t skip) const
+	/// Up to count commits of a range, newest first. Only those that changed path, unless
+	/// it is the root.
+	Commit[] log(string[] range, size_t count, size_t skip, TreePath path = TreePath()) const
 	{
-		return parseLog(run(["log", "-z", "--topo-order", "--no-show-signature",
+		string[] paths;
+		// Graphs need this order, but git goes through all of the history for it
+		if (path.isRoot)
+			range = "--topo-order" ~ range;
+		else
+			paths = [path.toString()];
+		return parseLog(run(["log", "-z", "--no-show-signature",
 			"--no-color", "--encoding=UTF-8", "--no-patch",
 			"--format=tformat:%H%x00%P%x00%an%x00%ae%x00%at%x00%B",
-			"--max-count=" ~ count.to!string, "--skip=" ~ skip.to!string] ~ range ~ "--"));
+			"--max-count=" ~ count.to!string, "--skip=" ~ skip.to!string] ~ range ~ "--" ~ paths));
 	}
 
 	/// Start git with request as its input.

@@ -26,12 +26,13 @@ void testBranches()
 		return status("alice", "-d", fields, branches ~ "/" ~ action);
 	}
 
-	// Pushing another branch than the one it was created with
+	// Without its default branch, like after git changed it
 	create("alice", "tools", "public=on");
 	has("while empty", page("alice", settings), "The default is going to be main.");
 	has("first push while empty", page("alice", tools), "First push");
 	same("default while empty", send("default", "branch=main"), "400");
 	push("HEAD:refs/heads/trunk");
+	git(disk, "symbolic-ref", "HEAD", "refs/heads/main");
 	string content = page("alice", tools);
 	has("hint", content, "The default branch, main, does not exist");
 	has("hint for the owner", content, `href="/repos/alice/tools/settings#branches"`);

@@ -19,9 +19,10 @@ import tharsis.locks : RepositoryBusy, RepositoryLocks;
 import tharsis.pull_pages : PullPages;
 import tharsis.pull_sync : PullSync;
 import tharsis.pulls : PullStore;
+import tharsis.pushes : Pushes;
 import tharsis.ssh;
 import tharsis.store : RepositoryStore;
-import tharsis.web : LoginRequired;
+import tharsis.web : LoginRequired, WebUrl;
 
 /// Content-Type for pages.
 private enum HTML = "text/html; charset=utf-8";
@@ -46,9 +47,9 @@ private immutable string ROBOTS = import("robots.txt");
 /// it is only for browsing. Pushes have up to pushLimit bytes. Repositories with
 /// accounts get cleaned up, and their trash emptied, if cleanup is set. Visitors
 /// without an account have the limits of rules. With sshUrl, accounts can also use SSH,
-/// through a socket in the folder called data.
+/// through a socket in the folder called data, and get links to webUrl unless null.
 HTTPServer createServer(RepositoryStore store, Storage storage, AccountStore accounts, size_t pushLimit, bool cleanup,
-	LimitRules rules, Nullable!SshUrl sshUrl, string data)
+	LimitRules rules, Nullable!SshUrl sshUrl, Nullable!WebUrl webUrl, string data)
 {
 	// Forge accepts more from accounts, and from git
 	HTTPServer server = new HTTPServer().onError(toDelegate(&replyError)).maxUploadSize(VISITOR_FORM_LIMIT);
@@ -63,19 +64,23 @@ HTTPServer createServer(RepositoryStore store, Storage storage, AccountStore acc
 	VisitorLimits limits = new VisitorLimits(rules, accounts);
 	PullStore pulls;
 	PullSync sync;
+	Pushes pushes;
 	if (accounts)
 	{
 		pulls = new PullStore(storage, accounts);
 		sync = new PullSync(pulls, finder, locks);
+		pushes = new Pushes(accounts, finder, pulls, sync);
 		new AccountPages(accounts, store, locks, sshUrl.isNull == false).addRoutes(server);
 		new PullPages(pulls, accounts, finder, locks, sync, limits).addRoutes(server);
 		if (cleanup)
 			new Cleaner(store, finder, pulls, locks);
 		version (Posix)
 			if (sshUrl.isNull == false)
-				new SshServer(data, accounts, finder, locks, sync, pushLimit);
+				new SshServer(data, accounts, finder, locks, pushes, pushLimit,
+					webUrl.isNull ? null : webUrl.get.toString());
 	}
-	new Forge(store, accounts, finder, locks, copies, pulls, sync, limits, pushLimit, sshUrl).addRoutes(server);
+	new Forge(store, accounts, finder, locks, copies, pulls, sync, pushes, limits, pushLimit, sshUrl)
+		.addRoutes(server);
 	return server;
 }
 

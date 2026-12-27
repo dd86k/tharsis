@@ -185,18 +185,47 @@ unittest
 		assert(localPath(bad) == "/repos", bad);
 }
 
+/// Address of the pages, like "https://example.org:8080". Safe to paste in a shell.
+struct WebUrl
+{
+	private string base;
+
+	/// Address from text, or null if it is not one, or if it has more than a scheme and host.
+	static Nullable!WebUrl parse(string text)
+	{
+		import std.algorithm.searching : canFind, endsWith, startsWith;
+		import std.ascii : isAlphaNum;
+		if (text.endsWith("/"))
+			text = text[0 .. $ - 1];
+		foreach (string scheme; ["https://", "http://"])
+		{
+			if (text.startsWith(scheme) == false || text.length == scheme.length)
+				continue;
+			foreach (char c; text[scheme.length .. $])
+				if (isAlphaNum(c) == false && "-._:[]".canFind(c) == false)
+					return Nullable!WebUrl();
+			return Nullable!WebUrl(WebUrl(text));
+		}
+		return Nullable!WebUrl();
+	}
+
+	///
+	string toString() const { return base; }
+}
+unittest
+{
+	assert(WebUrl.parse("https://git.example.org").get.toString() == "https://git.example.org");
+	assert(WebUrl.parse("http://[::1]:8080/").get.toString() == "http://[::1]:8080");
+	foreach (string bad; [null, "", "example.org", "https://", "https:///", "ssh://a", "https://a/b", "https://a b",
+		"https://a;b", "https://u@a"])
+		assert(WebUrl.parse(bad).isNull, bad);
+}
+
 /// Scheme and host the visitor used, or null if it did not tell.
 string siteUrl(ref HTTPRequest req)
 {
-	import std.algorithm.searching : canFind;
-	import std.ascii : isAlphaNum;
-	string host = req.header("Host");
-	foreach (char c; host)
-		if (isAlphaNum(c) == false && "-._:[]".canFind(c) == false)
-			return null;
-	if (host.length == 0)
-		return null;
-	return (isHttps(req) ? "https://" : "http://") ~ host;
+	Nullable!WebUrl found = WebUrl.parse((isHttps(req) ? "https://" : "http://") ~ req.header("Host"));
+	return found.isNull ? null : found.get.toString();
 }
 
 /// Write an error and a message, if any.

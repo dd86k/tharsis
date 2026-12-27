@@ -241,10 +241,10 @@ void replyUploadPack(ref HTTPRequest req, ref const Repository repo, Upload uplo
 		() => repo.uploadPack(request, parseProtocol(req.header("Git-Protocol"))), ended);
 }
 
-/// Take what a client pushes as the account called pusher. Release hold once git is
-/// done, then call pushed.
+/// Take what a client pushes as the account called pusher. Once git is done, call finish
+/// for lines to show to its user, and release hold. Can call finish again after.
 void replyReceivePack(ref HTTPRequest req, ref const Repository repo, string pusher, Upload upload, Hold hold,
-	void delegate() pushed)
+	string[] delegate() finish)
 {
 	scope(failure) hold.release();
 	File request = upload.finish();
@@ -253,9 +253,10 @@ void replyReceivePack(ref HTTPRequest req, ref const Repository repo, string pus
 		logInfo("%s sent %d bytes to push to %s", pusher, upload.length, repo.name);
 	replyProcess(req, Service.push, () => repo.receivePack(request, pusher), ()
 	{
-		hold.release();
-		pushed();
-	});
+		// The client could be gone before the end of the reply
+		scope(exit) hold.release();
+		finish();
+	}, finish);
 }
 
 /// Protocol to answer a Git-Protocol header or GIT_PROTOCOL with, "key=value" items split by colons.
@@ -278,9 +279,9 @@ unittest
 private:
 
 /// Reply with the output of a process answering for service. Call after, unless null,
-/// once it ended. Throws a 503 when too many run.
+/// once it ended. Add the lines of notes, unless null. Throws a 503 when too many run.
 void replyProcess(ref HTTPRequest req, Service service, scope ProcessStream delegate() start,
-	void delegate() after = null)
+	void delegate() after = null, string[] delegate() notes = null)
 {
 	if (atomicOp!"+="(packs, 1) > PACKS_MAX)
 	{
@@ -316,7 +317,117 @@ void replyProcess(ref HTTPRequest req, Service service, scope ProcessStream dele
 		scope(exit) ended();
 		stream.stop();
 	}
+	ptrdiff_t delegate(ubyte[]) reader = &stream.read;
+	if (notes)
+		reader = &(new NotedReply(reader, notes)).read;
 	req.addHeader("Cache-Control", "no-cache");
-	req.replyStream(HTTPStatus.ok, &stream.read,
+	req.replyStream(HTTPStatus.ok, reader,
 		"application/x-git-" ~ service ~ "-result", -1, &done);
+}
+
+/// Output of git taking a push, with lines added that the client shows to its user.
+final class NotedReply
+{
+	/// Read from source. Call notes for the lines once it is over.
+	this(ptrdiff_t delegate(ubyte[]) source, string[] delegate() notes)
+	{
+		this.source = source;
+		this.notes = notes;
+	}
+
+	/// Take what is ready, as a ddhttpd StreamReader.
+	ptrdiff_t read(ubyte[] buffer)
+	{
+		import std.algorithm.comparison : min;
+		while (over == false)
+		{
+			ptrdiff_t count = source(buffer);
+			if (count < 0)
+				return count;
+			if (count == 0)
+			{
+				over = true;
+				held = end();
+				break;
+			}
+			if (start.length < START_SIZE)
+				start ~= buffer[0 .. min(count, START_SIZE - start.length)];
+			held ~= buffer[0 .. count];
+			// The last packet has to stay the last
+			if (held.length <= FLUSH.length)
+				continue;
+			size_t ready = held.length - FLUSH.length;
+			buffer[0 .. ready] = held[0 .. ready];
+			held = held[ready .. $].dup;
+			return ready;
+		}
+		size_t size = min(buffer.length, held.length);
+		buffer[0 .. size] = held[0 .. size];
+		held = held[size .. $];
+		return size;
+	}
+
+private:
+	/// Packet ending a reply.
+	enum string FLUSH = "0000";
+	/// Up to the byte telling what the first packet is for.
+	enum size_t START_SIZE = 5;
+
+	ptrdiff_t delegate(ubyte[]) source;
+	string[] delegate() notes;
+	/// First bytes of the reply
+	ubyte[] start;
+	/// What is still to be sent
+	ubyte[] held;
+	/// Set once the source is over
+	bool over;
+
+	/// What to send last.
+	ubyte[] end()
+	{
+		import std.format : format;
+		string[] lines = notes();
+		// Old clients have no place for lines, and 3 is an error
+		bool fits = start.length == START_SIZE && (start[$ - 1] == 1 || start[$ - 1] == 2);
+		if (fits == false || cast(string)held != FLUSH)
+			return held;
+		string packets;
+		foreach (string line; lines)
+			packets ~= format!"%04x\x02%s\n"(line.length + 6, line);
+		return cast(ubyte[])(packets ~ FLUSH).dup;
+	}
+}
+unittest
+{
+	import std.algorithm.comparison : min;
+
+	/// What a client gets for a reply that comes in parts of a size.
+	string send(string reply, size_t part)
+	{
+		bool waited;
+		ptrdiff_t source(ubyte[] buffer)
+		{
+			waited = waited == false;
+			if (waited)
+				return STREAM_WAIT;
+			size_t size = min(part, buffer.length, reply.length);
+			buffer[0 .. size] = cast(const(ubyte)[])reply[0 .. size];
+			reply = reply[size .. $];
+			return size;
+		}
+		NotedReply noted = new NotedReply(&source, () => ["", "Hi"]);
+		string result;
+		ubyte[] buffer = new ubyte[](7);
+		ptrdiff_t count;
+		while ((count = noted.read(buffer)) != 0)
+			if (count != STREAM_WAIT)
+				result ~= cast(string)buffer[0 .. count].idup;
+		return result;
+	}
+	foreach (size_t part; [1, 3, 4, 5, 100])
+	{
+		assert(send("0009\x01abcd0000", part) == "0009\x01abcd0006\x02\n0008\x02Hi\n0000");
+		foreach (string same; ["", "00", "0000", "000eunpack ok\n0000", "0009\x01abcd", "0009\x03abcd0000"])
+			assert(send(same, part) == same, same);
+	}
 }

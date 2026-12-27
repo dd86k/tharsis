@@ -103,6 +103,7 @@ final class PullPages
 		form(PULLS ~ "/:number/approve", (ref HTTPRequest req) => review(req, true));
 		form(PULLS ~ "/:number/reject", (ref HTTPRequest req) => review(req, false));
 		form(PULLS ~ "/:number/merge", &merge);
+		form(PULLS ~ "/:number/delete-branch", &deleteBranch);
 		form(PULLS ~ "/:number/close", &close);
 		form(PULLS ~ "/:number/reopen", &reopen);
 		form(PULLS ~ "/:number/edit", &edit);
@@ -407,6 +408,55 @@ private:
 		return merged ? null : CHANGED;
 	}
 
+	/// Delete the branch that a merged pull request is from, or show it again.
+	void deleteBranch(ref HTTPRequest req)
+	{
+		Repository repo;
+		Viewer viewer = requireLogin(req, accounts);
+		Pull pull = findPull(req, viewer, repo);
+		string source = pull.source;
+		if (source is null || accounts.access(viewer.account, source) < Access.write)
+			throw new HTTPServerException(HTTPStatus.forbidden, "Only for those who can push there");
+		Hold hold = locks.take(Use.edit, source);
+		scope(exit) hold.release();
+		// Everything could be different after waiting
+		viewer = requireLogin(req, accounts);
+		pull = findPull(req, viewer, repo);
+		Nullable!Repository found = pull.source == source ? findLeftover(viewer, pull) : Nullable!Repository();
+		if (found.isNull || found.get.deleteBranch(pull.sourceBranch, pull.head, viewer.account.get.name) == false)
+		{
+			putPull(req, viewer, repo, pull, failed("The branch changed, or is still needed."));
+			return;
+		}
+		// The commit is all it takes to bring it back
+		logInfo("%s deleted branch %s of %s, which was at %s", viewer.account.get.name, pull.sourceBranch, source,
+			pull.head.toString());
+		req.redirect(HTTPStatus.seeOther, pullUrl(repo, pull));
+	}
+
+	/// Repository having the branch of a merged pull request, or null if viewer cannot delete it,
+	/// or if something still needs it.
+	Nullable!Repository findLeftover(ref const Viewer viewer, ref const Pull pull)
+	{
+		Nullable!Repository none;
+		if (pull.state != PullState.merged || pull.source is null ||
+			accounts.access(viewer.account, pull.source) < Access.write)
+			return none;
+		Nullable!Repository source = finder.byName(pull.source);
+		if (source.isNull)
+			return none;
+		string branch = pull.sourceBranch;
+		Nullable!ObjectId tip = source.get.branch(branch);
+		if (tip.isNull || tip.get != pull.head || source.get.currentBranch() == branch ||
+			source.get.isCheckedOut(branch))
+			return none;
+		foreach (ref Pull open; pulls.affectedBy(pull.source))
+			if ((open.source == pull.source && open.sourceBranch == branch) ||
+				(open.repository == pull.source && open.branch == branch))
+				return none;
+		return source;
+	}
+
 	/// Close a pull request without merging it.
 	void close(ref HTTPRequest req)
 	{
@@ -676,6 +726,13 @@ private:
 		// Not for everyone, as trying to merge adds objects
 		if (pull.state == PullState.open && canManage(viewer, pull))
 			putMerge(html, repo, pull, url, canPush(viewer, repo));
+		if (findLeftover(viewer, pull).isNull == false)
+		{
+			html.put(`<div class="panel"><h2 class="panel-title">Branch</h2><div class="panel-body"><p>`);
+			putSource(html, viewer, pull);
+			html.putf!(` was merged, so it can be deleted.</p><form method="post" action="%s/delete-branch">`~
+				`<button class="button">Delete branch</button></form></div></div>`)(url);
+		}
 		putCommentForm(html, viewer, pull, url, discussion.hasDraft ? null : draft.text);
 		if (comparison.counts.ahead)
 		{

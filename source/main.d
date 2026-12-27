@@ -18,6 +18,7 @@ import tharsis.password : Password;
 import tharsis.site : createServer;
 import tharsis.ssh;
 import tharsis.store : RepositoryStore;
+import tharsis.web : WebUrl;
 import ddhttpd;
 import ddlogger;
 
@@ -33,6 +34,8 @@ int main(string[] args)
 	bool noCleanup;
 	string sshText;
 	Nullable!SshUrl sshUrl;
+	string webText;
+	Nullable!WebUrl webUrl;
 	string sshKey;
 	long sshSession;
 	LimitRules rules;
@@ -53,6 +56,8 @@ int main(string[] args)
 				&rules.rate,
 			"ssh-url", "Let accounts use SSH, with sshd set up as in the README and reached at this address, "~
 				"such as ssh://git@example.org", &sshText,
+			"web-url", "Address of the pages, such as https://git.example.org, for links shown after pushing over SSH. "~
+				"Needs --ssh-url", &webText,
 			"ssh-key", "Used by sshd to look up a key. Needs --data", &sshKey,
 			"ssh-session", "Used by sshd to run Git for the key of this ID. Needs --data", &sshSession,
 			"no-cleanup", "Never pack repositories, remove their unused objects, or empty the trash", &noCleanup);
@@ -83,6 +88,14 @@ int main(string[] args)
 			sshUrl = SshUrl.parse(sshText);
 			if (sshUrl.isNull)
 				throw new Exception("--ssh-url needs an address like ssh://git@example.org:2222");
+		}
+		if (webText)
+		{
+			if (sshText is null)
+				throw new Exception("--web-url needs --ssh-url");
+			webUrl = WebUrl.parse(webText);
+			if (webUrl.isNull)
+				throw new Exception("--web-url needs an address like https://git.example.org");
 		}
 		// Empty ones, such as from unset shell variables, would be the current folder
 		if (data.length == 0 && browse.length == 0)
@@ -149,7 +162,8 @@ int main(string[] args)
 	size_t pushLimit = cast(size_t)min(cast(ulong)maxPush << 20, size_t.max);
 	HTTPServer server;
 	try
-		server = createServer(store, storage, accounts, pushLimit, noCleanup == false, rules, sshUrl, data)
+		server = createServer(store, storage, accounts, pushLimit, noCleanup == false, rules, sshUrl, webUrl,
+			data)
 			.threadPoolSize(min(totalCPUs, 8));
 	catch (Exception ex)
 	{
