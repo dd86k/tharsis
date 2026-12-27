@@ -9,6 +9,8 @@ import harness;
 
 /// Address given to the server.
 private enum HOST = "ssh://git@example.org:2222";
+/// Address of the pages given to the server.
+private enum WEB = "https://example.org";
 
 ///
 void testSsh()
@@ -18,7 +20,7 @@ void testSsh()
 		// Quoted in the line for sshd, the shell, and here
 		data = work ~ "/da'ta";
 		copyFolder(top ~ "/data", data);
-		serve("--data", data, "--ssh-url", HOST, "--max-push", "1");
+		serve("--data", data, "--ssh-url", HOST, "--web-url", WEB, "--max-push", "1");
 		foreach (string user; ["root", "alice", "Bob", "carol"])
 			login(user);
 		testKeys();
@@ -124,7 +126,12 @@ void testGit()
 	string bob = makeSsh("bob", bobKey);
 	has("SSH URL", page("alice", tools), remote);
 
-	ok("push", finish(startGit(alice, "-C", local, "push", "-q", remote, "HEAD:main")));
+	Ended first = finish(startGit(alice, "-C", local, "push", "-q", remote, "HEAD:trunk"));
+	ok("push", first);
+	has("told about the default", first.output, "remote: trunk is the default branch now.");
+	same("first default", git(data ~ "/repos/alice/tools", "symbolic-ref", "HEAD"), "refs/heads/trunk");
+	same("rename it", status("alice", "-d", "branch=trunk&name=main", tools ~ "/settings/branches/rename"),
+		format("303 %s/settings?saved=1", tools));
 	has("pushed", page("alice", tools), "Local change");
 	ok("clone", finish(startGit(alice, "clone", "-q", remote, work ~ "/clone")));
 	same("cloned", git(work ~ "/clone", "rev-parse", "HEAD"), git(local, "rev-parse", "HEAD"));
@@ -157,7 +164,9 @@ void testGit()
 
 	// Pull requests follow
 	commit(local, "Feature");
-	ok("push feature", finish(startGit(alice, "-C", local, "push", "-q", remote, "HEAD:feature")));
+	Ended feature = finish(startGit(alice, "-C", local, "push", "-q", remote, "HEAD:feature"));
+	ok("push feature", feature);
+	has("link", feature.output, "remote:   " ~ WEB ~ "/repos/alice/tools/pulls/new?from=feature");
 	string opened = status("alice", "-d", "from=feature&into=alice/tools:main&title=Feature", tools ~ "/pulls/new");
 	has("open pull request", opened, "/pulls/1");
 	commit(local, "Later change");
