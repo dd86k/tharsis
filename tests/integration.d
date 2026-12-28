@@ -39,6 +39,7 @@ import sections.password : testPassword;
 import sections.protection : testProtection;
 import sections.pulls : testPulls;
 import sections.pushes : testPushes;
+import sections.releases : testReleases;
 import sections.reviewing : testReviewing;
 import sections.search : testSearch;
 import sections.settings : testSettings;
@@ -72,6 +73,7 @@ shared static this()
 		"protection":      &testProtection,
 		"pulls":           &testPulls,
 		"pushes":          &testPushes,
+		"releases":        &testReleases,
 		"reviewing":       &testReviewing,
 		"search":          &testSearch,
 		"settings":        &testSettings,

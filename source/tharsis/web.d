@@ -48,7 +48,7 @@ class LoginRequired : Exception
 		{
 			next = encodeUrl(req.path);
 			char separator = '?';
-			foreach (string key; ["at", "path", "page", "from", "into", "state", "on", "q", "case"])
+			foreach (string key; ["at", "path", "page", "from", "into", "state", "on", "q", "case", "tag"])
 				if (string value = req.query(key))
 				{
 					next ~= separator ~ key ~ "=" ~ encodeUrl(value);
@@ -110,10 +110,16 @@ RequestHandler formHandler(RequestHandler handler)
 {
 	return (ref HTTPRequest req)
 	{
-		if (isSameOrigin(req.header("Sec-Fetch-Site"), req.header("Origin"), req.header("Host")) == false)
-			throw new HTTPServerException(HTTPStatus.forbidden, "Form sent from another site");
+		requireSameOrigin(req);
 		handler(req);
 	};
+}
+
+/// Throw a 403 if a form was sent by another site.
+void requireSameOrigin(ref HTTPRequest req)
+{
+	if (isSameOrigin(req.header("Sec-Fetch-Site"), req.header("Origin"), req.header("Host")) == false)
+		throw new HTTPServerException(HTTPStatus.forbidden, "Form sent from another site");
 }
 
 /// Fields of a submitted form.

@@ -31,6 +31,7 @@ int main(string[] args)
 	string browse;
 	string admin;
 	uint maxPush = 1024;
+	uint maxUpload = 1024;
 	bool noCleanup;
 	string sshText;
 	Nullable!SshUrl sshUrl;
@@ -50,6 +51,7 @@ int main(string[] args)
 			"admin", "Create this admin account, or set its password if it exists, then exit. Needs --data", &admin,
 			"browse", "Only browse the Git repositories in this folder, open to all visitors", &browse,
 			"max-push", "Biggest push accepted, in MiB (default: 1024)", &maxPush,
+			"max-upload", "Most to upload to a release at once, in MiB (default: 1024)", &maxUpload,
 			"visitor-header", "Limit visitors without an account, by the address in this header, which the proxy "~
 				"in front always has to set, such as X-Real-IP", &rules.header,
 			"visitor-rate", text("Pages and Git requests for each of them in a minute (default: ", VISITOR_RATE, ")"),
@@ -68,6 +70,8 @@ int main(string[] args)
 		}
 		if (maxPush == 0)
 			throw new Exception("--max-push needs at least 1");
+		if (maxUpload == 0)
+			throw new Exception("--max-upload needs at least 1");
 		if (rules.rate == 0)
 			throw new Exception("--visitor-rate needs at least 1");
 		if (rules.rate != VISITOR_RATE && rules.header.length == 0)
@@ -160,10 +164,11 @@ int main(string[] args)
 
 	// Pages wait on git, so one thread would hold up everyone
 	size_t pushLimit = cast(size_t)min(cast(ulong)maxPush << 20, size_t.max);
+	size_t uploadLimit = cast(size_t)min(cast(ulong)maxUpload << 20, size_t.max);
 	HTTPServer server;
 	try
-		server = createServer(store, storage, accounts, pushLimit, noCleanup == false, rules, sshUrl, webUrl,
-			data)
+		server = createServer(store, storage, accounts, pushLimit, uploadLimit, noCleanup == false, rules, sshUrl,
+			webUrl, data)
 			.threadPoolSize(min(totalCPUs, 8));
 	catch (Exception ex)
 	{

@@ -313,6 +313,7 @@ table { border-collapse: collapse; }
 .list .number { width: 1%; text-align: right; white-space: nowrap; }
 .list .clip { max-width: 0; width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list .repo { font-weight: bold; }
+.list .digest { width: 60%; overflow-wrap: anywhere; }
 .plus { color: #3c763d; }
 .minus { color: #a94442; }
 .directory { font-weight: bold; }

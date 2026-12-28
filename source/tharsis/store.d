@@ -54,6 +54,8 @@ private enum TRASH = ".trash";
 enum int TRASH_DAYS = 30;
 /// Folder of repositories still being copied, next to that of the deleted.
 private enum UNFINISHED = ".unfinished";
+/// Start of the names of files still arriving, next to the folders of accounts.
+private enum UPLOAD = ".upload-";
 
 /// Repository being copied, whose name is taken but does not find it yet.
 struct PendingRepository
@@ -236,10 +238,14 @@ struct RepositoryStore
 		return nullable(PendingRepository(full, path, buildPath(top ? top : root, UNFINISHED, full)));
 	}
 
-	/// Remove copies that were being made for accounts when the server stopped.
+	/// Remove copies and uploads that were being made for accounts when the server stopped.
 	void cleanUp() const
 	{
-		import std.file : rmdir, rmdirRecurse;
+		import std.algorithm.searching : startsWith;
+		import std.file : remove, rmdir, rmdirRecurse;
+		foreach (DirEntry entry; dirEntries(root, SpanMode.shallow))
+			if (baseName(entry.name).startsWith(UPLOAD))
+				remove(entry.name);
 		string drafts = buildPath(root, UNFINISHED);
 		if (exists(drafts) == false)
 			return;
@@ -300,8 +306,7 @@ struct RepositoryStore
 		version (Posix)
 		{
 			import std.file : remove;
-			import std.uuid : randomUUID;
-			string path = buildPath(root, ".upload-" ~ randomUUID().toString());
+			string path = temporaryPath();
 			File file = File(path, "w+b");
 			// It stays around while open
 			remove(path);
@@ -310,6 +315,13 @@ struct RepositoryStore
 		else
 			// NOTE: On the disk for temporary files, as others cannot be removed while open
 			return File.tmpfile();
+	}
+
+	/// New path for a file on the disk of this store, which is removed at the next start.
+	string temporaryPath() const
+	{
+		import std.uuid : randomUUID;
+		return buildPath(root, UPLOAD ~ randomUUID().toString());
 	}
 
 	/// What is in the trash, besides anything put there by others.
@@ -452,8 +464,11 @@ unittest
 	assert(names == ["alice/copy", "alice/copy", "alice/copy"]);
 	pending = owned.reserve(copy, &remember).get;
 	pending.copyFrom(source, about);
+	write(store.temporaryPath(), "cut short");
 	store.cleanUp();
 	store.cleanUp();
+	foreach (DirEntry entry; dirEntries(root, SpanMode.shallow))
+		assert(baseName(entry.name)[0 .. 2] != ".u", entry.name);
 	assert(exists(buildPath(root, "alice", "copy")) == false && exists(buildPath(root, UNFINISHED)) == false);
 	assert(owned.list().length == 1);
 

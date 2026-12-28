@@ -512,6 +512,13 @@ struct Repository
 		rename(path, buildPath(gitDir, "description"));
 	}
 
+	/// Folder for the files of releases, which can be missing. Git leaves it alone.
+	string releaseFiles() const
+	{
+		import std.path : buildPath;
+		return buildPath(gitDir, "release-files");
+	}
+
 	/// Make the existing directory a bare repository, with branch as the current one.
 	void create(BranchName branch, Description description) const
 	{

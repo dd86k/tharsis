@@ -19,6 +19,8 @@ import tharsis.protection : Protections;
 import tharsis.pull_sync : PullSync;
 import tharsis.pulls : PullStore;
 import tharsis.pushes : Push, Pushes;
+import tharsis.release_pages : ReleasePages, releaseUrl;
+import tharsis.releases : Release, ReleaseStore;
 import tharsis.search : FILE_LINES, PAGE_LINES, putFindings, Search, searchUrl;
 import tharsis.ssh : SshUrl;
 import tharsis.store : PendingRepository, RepositoryName, RepositoryStore, TRASH_DAYS;
@@ -78,8 +80,10 @@ class Forge
 	/// up to pushLimit bytes. sshUrl is shown to accounts unless null.
 	this(RepositoryStore store, AccountStore accounts, RepositoryFinder finder, RepositoryLocks locks,
 		Copies copies, PullStore pulls, PullSync sync, Pushes pushes, Protections protections, VisitorLimits limits,
-		size_t pushLimit, Nullable!SshUrl sshUrl)
+		ReleaseStore releases, ReleasePages releasePages, size_t pushLimit, Nullable!SshUrl sshUrl)
 	{
+		this.releases = releases;
+		this.releasePages = releasePages;
 		this.pulls = pulls;
 		this.sshUrl = sshUrl;
 		this.sync = sync;
@@ -139,7 +143,7 @@ class Forge
 		}
 		// Asked for by git with the summary URL as clone URL
 		server.get(repo ~ "/info/refs", &replyInfoRefs);
-		// The other requests of git are taken here, before their body arrives
+		// The other requests of git and uploads are taken here, before their body arrives
 		server.requestCheck(&check);
 	}
 
@@ -158,6 +162,10 @@ private:
 	Pushes pushes;
 	/// Null when browsing a folder
 	Protections protections;
+	/// Null when browsing a folder
+	ReleaseStore releases;
+	/// Null when browsing a folder
+	ReleasePages releasePages;
 	VisitorLimits limits;
 	size_t pushLimit;
 	Nullable!SshUrl sshUrl;
@@ -462,6 +470,9 @@ private:
 			Repository[] forks = finder.named(viewer, accounts.forks(repo.name));
 			if (forks.length)
 				html.putf!`<dt>Forks:</dt><dd><a href="%s">%d</a></dd>`(pageUrl(repo, "forks"), forks.length);
+			foreach (ref Release latest; releases.list(repo.name, 1, 0))
+				html.putf!`<dt>Latest release:</dt><dd><a href="%s">%s</a></dd>`(
+					releaseUrl(repo, latest.number), latest.title);
 		}
 		string site = siteUrl(req);
 		if (site)
@@ -819,8 +830,20 @@ private:
 		Repository repo = finder.find(req, viewer);
 		Ref[] refs = repo.refs();
 		Html html = startPage(viewer, repo, Tab.refs, null);
+		long[string] numbers;
+		if (accounts)
+			numbers = releases.numbers(repo.name);
+		bool writes = accounts && accounts.access(viewer.account, repo.name) >= Access.write;
+		void putLinks(ref const Ref item)
+		{
+			if (long *number = item.path in numbers)
+				html.putf!` &middot; <a href="%s">Release</a>`(releaseUrl(repo, *number));
+			else if (writes)
+				html.putf!` &middot; <a href="%s?tag=%s">Create release</a>`(
+					pageUrl(repo, "releases/new"), encodeUrl(item.path));
+		}
 		putRefs(html, repo, refs, Ref.Kind.branch, "Branches");
-		putRefs(html, repo, refs, Ref.Kind.tag, "Tags");
+		putRefs(html, repo, refs, Ref.Kind.tag, "Tags", &putLinks);
 		html.put(`</main>`);
 		replyPage(req, viewer, repo.name ~ " branches and tags", html);
 	}
@@ -872,6 +895,13 @@ private:
 				req.params = accounts ? ["owner": parts[2], "repo": parts[3]] : ["repo": parts[2]];
 				return receive(req, service.get);
 			}
+		}
+		// Like "/repos/alice/tools/releases/1/files"
+		if (accounts && parts.length == 7 && parts[1] == "repos" && parts[4] == "releases" && parts[6] == "files")
+		{
+			req.params = ["owner": parts[2], "repo": parts[3], "number": parts[5]];
+			releasePages.receive(req);
+			return true;
 		}
 		if (identify(req, accounts).account.isNull == false)
 			req.maxUploadSize(FORM_LIMIT);

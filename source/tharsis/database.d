@@ -144,6 +144,29 @@ private:
 			protected INTEGER NOT NULL,
 			PRIMARY KEY (repository, branch)
 		);`,
+		`ALTER TABLE repositories ADD COLUMN last_release INTEGER NOT NULL DEFAULT 0;
+		CREATE TABLE releases (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			repository INTEGER NOT NULL REFERENCES repositories ON DELETE CASCADE,
+			number INTEGER NOT NULL,
+			tag TEXT NOT NULL,
+			title TEXT NOT NULL,
+			notes TEXT NOT NULL,
+			author INTEGER REFERENCES accounts ON DELETE SET NULL,
+			created INTEGER NOT NULL,
+			UNIQUE (repository, number),
+			UNIQUE (repository, tag)
+		);
+		CREATE INDEX releases_by_author ON releases (author);
+		CREATE TABLE release_files (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			release INTEGER NOT NULL REFERENCES releases ON DELETE CASCADE,
+			name TEXT NOT NULL,
+			key TEXT NOT NULL UNIQUE,
+			size INTEGER NOT NULL,
+			sha256 TEXT NOT NULL,
+			UNIQUE (release, name)
+		);`,
 	];
 
 	/// Bring the database at path to the current schema.
@@ -195,7 +218,8 @@ unittest
 
 	// From the first schema
 	Database old = Database(path);
-	old.run("DROP TABLE branch_rules; PRAGMA user_version = 6");
+	old.run("DROP TABLE branch_rules; DROP TABLE release_files; DROP TABLE releases; "~
+		"ALTER TABLE repositories DROP COLUMN last_release; PRAGMA user_version = 6");
 	old.close();
 	storage = new Storage(path);
 	assert(count(storage) == 1);

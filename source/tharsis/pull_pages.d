@@ -21,7 +21,7 @@ import tharsis.web;
 
 /// Shown when a title is not acceptable.
 private enum TITLE_RULE = "The title has to be a line of up to 200 characters.";
-static assert(PullTitle.LENGTH_MAX == 200);
+static assert(Title.LENGTH_MAX == 200);
 /// Shown when a description or comment is not acceptable.
 private enum REMARK_RULE = "This text is too long.";
 /// Shown when an open pull request has the same branches.
@@ -188,7 +188,7 @@ private:
 		Proposal proposal = findProposal(req, viewer, from, into);
 		if (proposal.isWhole == false)
 			throw new HTTPServerException(HTTPStatus.badRequest, "Choose two branches");
-		Nullable!PullTitle title = PullTitle.parse(form.get("title"));
+		Nullable!Title title = Title.parse(form.get("title"));
 		Nullable!Remark description = Remark.parse(form.get("description"));
 		string error;
 		Pull pull;
@@ -506,7 +506,7 @@ private:
 		Pull pull;
 		Viewer viewer = requireManaged(req, repo, pull);
 		Form form = Form.parse(req.payload);
-		Nullable!PullTitle title = PullTitle.parse(form.get("title"));
+		Nullable!Title title = Title.parse(form.get("title"));
 		Nullable!Remark description = Remark.parse(form.get("description"));
 		if (title.isNull || description.isNull)
 		{
@@ -920,7 +920,7 @@ void suggest(ref const Repository repo, Comparison comparison, Target from, out 
 		return;
 	string message = toText(repo.log(from.commit, 1)[0].message);
 	string subject = cut(message, '\n');
-	Nullable!PullTitle parsed = PullTitle.parse(subject);
+	Nullable!Title parsed = Title.parse(subject);
 	if (parsed.isNull)
 		return;
 	title = parsed.get.toString();
@@ -933,7 +933,7 @@ void putPullFields(ref Html html, string title, string description)
 	// Browsers drop the first line break of a textarea
 	html.putf!(`<label>Title<input name="title" value="%s" maxlength="%d" required></label>`~
 		`<label>Description<textarea name="description" rows="8" maxlength="%d">`~"\n"~`%s</textarea></label>`)(
-		title, PullTitle.LENGTH_MAX, Remark.LENGTH_MAX, description);
+		title, Title.LENGTH_MAX, Remark.LENGTH_MAX, description);
 }
 
 /// Write a label for a state.

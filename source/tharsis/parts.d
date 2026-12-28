@@ -24,7 +24,7 @@ enum DIFF_LIMIT = 1024 * 1024;
 enum SVG = "image/svg+xml";
 
 /// Tabs of a repository.
-enum Tab { summary, changelog, files, search, refs, pulls, settings }
+enum Tab { summary, changelog, files, search, refs, releases, pulls, settings }
 
 /// Revision being looked at.
 struct Target
@@ -172,7 +172,10 @@ Html startPage(ref const Viewer viewer, ref const Repository repo, Tab current, 
 	tab(Tab.search, pageUrl(repo, "search") ~ query, "Search");
 	tab(Tab.refs, pageUrl(repo, "refs"), "Branches & Tags");
 	if (viewer.accounts)
+	{
+		tab(Tab.releases, pageUrl(repo, "releases"), "Releases");
 		tab(Tab.pulls, pageUrl(repo, "pulls"), "Pull Requests");
+	}
 	if (viewer.manages(repo.name))
 		tab(Tab.settings, pageUrl(repo, "settings"), "Settings");
 	html.put(`</ul></nav><main class="wide">`);
@@ -568,8 +571,9 @@ void putDiffLine(ref Html html, ref const DiffLine line, string asked)
 	}
 }
 
-/// Write a table of the refs of a kind.
-void putRefs(ref Html html, ref const Repository repo, Ref[] refs, Ref.Kind kind, string title)
+/// Write a table of the refs of a kind. Calls putLinks, unless null, to add links to each.
+void putRefs(ref Html html, ref const Repository repo, Ref[] refs, Ref.Kind kind, string title,
+	scope void delegate(ref const Ref) putLinks = null)
 {
 	string head = repo.headName();
 	html.putf!`<div class="panel"><h1 class="panel-title">%s</h1>`(title);
@@ -592,6 +596,8 @@ void putRefs(ref Html html, ref const Repository repo, Ref[] refs, Ref.Kind kind
 			fileUrl(repo, "files", item.name, TreePath()));
 		if (item.name != head)
 			html.putf!` &middot; <a href="%s">Compare</a>`(compareUrl(repo, item.name, head));
+		if (putLinks)
+			putLinks(item);
 		html.put(`</td></tr>`);
 	}
 	html.put(any ? `</tbody></table></div></div>` : `<p class="panel-body">None yet.</p></div>`);

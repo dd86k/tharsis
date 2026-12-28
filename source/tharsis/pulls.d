@@ -9,8 +9,8 @@ import tharsis.accounts : AccountStore;
 import tharsis.database : Storage;
 import tharsis.git : Description, ObjectId;
 
-/// Title of a pull request, a line that is not empty.
-struct PullTitle
+/// Title of a pull request or release, a line that is not empty.
+struct Title
 {
 	/// Longest title, in bytes.
 	enum size_t LENGTH_MAX = 200;
@@ -18,12 +18,12 @@ struct PullTitle
 	private string line;
 
 	/// Title from text without the spaces around it, or null if it is not one.
-	static Nullable!PullTitle parse(string text)
+	static Nullable!Title parse(string text)
 	{
 		Nullable!Description line = Description.parse(text);
 		if (line.isNull || line.get == Description() || line.get.toString().length > LENGTH_MAX)
-			return Nullable!PullTitle();
-		return nullable(PullTitle(line.get.toString()));
+			return Nullable!Title();
+		return nullable(Title(line.get.toString()));
 	}
 
 	///
@@ -31,9 +31,9 @@ struct PullTitle
 }
 unittest
 {
-	assert(PullTitle.parse(" Fix <b> ").get.toString() == "Fix <b>");
+	assert(Title.parse(" Fix <b> ").get.toString() == "Fix <b>");
 	foreach (string bad; [null, " ", "a\nb", "\xe9", new string(201)])
-		assert(PullTitle.parse(bad).isNull, bad);
+		assert(Title.parse(bad).isNull, bad);
 }
 
 /// Markdown that someone wrote in a form. Can be empty.
@@ -385,7 +385,7 @@ final class PullStore
 	}
 
 	/// Change what it says.
-	void edit(long id, PullTitle title, Remark description)
+	void edit(long id, Title title, Remark description)
 	{
 		synchronized (storage)
 			database.execute("UPDATE pulls SET title = ?, description = ? WHERE id = ?",
@@ -544,7 +544,7 @@ unittest
 	assert(pulls.comment(found.id, bob.id, Remark.parse("Hi").get) > 0);
 	pulls.move(found, two, two);
 	pulls.move(found, two, one);
-	pulls.edit(found.id, PullTitle.parse("New").get, Remark.parse("Text").get);
+	pulls.edit(found.id, Title.parse("New").get, Remark.parse("Text").get);
 	found = pulls.find("alice/a", 2).get;
 	assert(found.title == "New" && found.description == "Text" && found.base == two && found.head == one);
 	PullEvent[] events = pulls.events(found.id);

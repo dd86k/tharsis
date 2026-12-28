@@ -19,6 +19,7 @@ void testCommandLine()
 	refused("empty browse", "--data DIR", binary, "--port", "0", "--browse", "");
 	refused("missing folder", "Not a folder", binary, "--port", "0", "--browse", work ~ "/missing");
 	refused("no pushes at all", "at least 1", binary, "--port", "0", "--data", folder, "--max-push", "0");
+	refused("no uploads at all", "at least 1", binary, "--port", "0", "--data", folder, "--max-upload", "0");
 	refused("no visits at all", "at least 1", binary, "--port", "0", "--data", folder, "--visitor-rate", "0");
 	refused("rate without header", "needs --visitor-header", binary, "--port", "0", "--data", folder,
 		"--visitor-rate", "5");

@@ -2,8 +2,8 @@
 
 A self-hosted Git forge written in D, highly inspired by
 [Kallithea](https://kallithea-scm.org/). It has accounts, public and private
-repositories, forks, pull requests with reviews, code search, and cloning and
-pushing over HTTP and SSH. Pages work without JavaScript.
+repositories, forks, pull requests with reviews, code search, releases with files, and cloning
+and pushing over HTTP and SSH. Pages work without JavaScript.
 
 It is in early development, and there is no release yet.
 
@@ -35,6 +35,9 @@ To only look at the repositories in a folder, without accounts or pushing:
 
 Pushes cannot delete the default branch or rewrite its history. Owners can protect more
 branches in the settings of a repository, or stop protecting them.
+
+Whoever can push can make a release out of a tag, and upload files to it. Those are up to
+1 GiB at once, see `--max-upload`.
 
 See `--help` for all options.
 
@@ -109,7 +112,8 @@ the option, there are no limits.
 - **Cleanup:** repositories get packed when they need it. Objects that nothing uses
   are removed after 2 to 3 weeks.
 - **Deleted repositories:** they stay in `repos/.trash` for 30 days. To bring one
-  back, move its folder to `repos/OWNER/`. It is private again.
+  back, move its folder to `repos/OWNER/`. It is private again, without its pull requests
+  and releases. Files of the latter stay in its `release-files` folder.
 
 Use `--no-cleanup` to turn off the last two.
 
