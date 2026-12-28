@@ -139,7 +139,8 @@ section { padding-top: 25px; }
 }
 
 @media (max-width: 767px) {
-  .navbar { min-height: 50px; }
+  .navbar { min-height: 50px; max-height: 100%; overflow-y: auto; }
+  .navbar .brand { height: 50px; }
   /* Hidden from view only, the keyboard still needs it */
   .navbar input { display: block; position: absolute; opacity: 0; }
   .navbar label {
@@ -285,10 +286,10 @@ pre.panel-body { background: none; border: 0; border-radius: 0; }
   border: 1px solid #ccc;
   border-radius: 4px;
 }
-.form .access { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; font-weight: normal; }
-.form select { padding: 3px 6px; font: inherit; color: #333; background: white; border: 1px solid #ccc; border-radius: 3px; }
-.form .access input { flex: 1; max-width: 300px; padding: 3px 8px; font: inherit; border: 1px solid #ccc; border-radius: 3px; }
-.form fieldset { margin: 12px 0; padding: 8px 15px; border: 1px solid #ddd; border-radius: 4px; }
+.form .access { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 6px; font-weight: normal; }
+.form select { max-width: 100%; padding: 3px 6px; font: inherit; color: #333; background: white; border: 1px solid #ccc; border-radius: 3px; }
+.form .access input { flex: 1; min-width: 120px; max-width: 300px; padding: 3px 8px; font: inherit; border: 1px solid #ccc; border-radius: 3px; }
+.form fieldset { min-width: 0; margin: 12px 0; padding: 8px 15px; border: 1px solid #ddd; border-radius: 4px; }
 .form .button { margin-top: 6px; padding: 5px 15px; }
 .form + .form { border-top: 1px solid #ddd; }
 
@@ -422,4 +423,13 @@ mark { color: inherit; background: #ffe28a; }
   .context ul { margin: 0; }
   .context li a { padding: 8px 12px; }
   .list .clip { max-width: none; min-width: 240px; }
+  .btn { margin-bottom: 8px; }
+  .tools input, .tools select, .form select { margin-bottom: 4px; }
+  /* Leave room for the code */
+  .blame .origin { width: 130px; min-width: 130px; max-width: 130px; }
+  .blame .origin .author, .blame .origin time { display: none; }
+  /* iOS zooms into fields with smaller text */
+  input, select, textarea,
+  .tools input, .tools select,
+  .form label:not(.check) input, .form textarea, .form select, .form .access input { font-size: 16px; }
 }
