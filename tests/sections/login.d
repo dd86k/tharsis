@@ -25,7 +25,7 @@ void testLogin()
 		format("303 %s/repos/x", url));
 	foreach (string next; ["//evil", "http://evil", `/\evil`, ""])
 		same(format("log in for '%s'", next),
-			status(VISITOR, "-d", right, "--data-urlencode", "next=" ~ next, form), format("303 %s/repos", url));
+			status(VISITOR, "-d", right, "--data-urlencode", "next=" ~ next, form), format("303 %s/", url));
 	same("log in again", status("alice", form ~ "?next=/account"), "303 " ~ account);
 	string cookie = sessionCookie("-d", right, form);
 	has("cookie", cookie, "HttpOnly");

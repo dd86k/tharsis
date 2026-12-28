@@ -152,7 +152,7 @@ private:
 		filter(false, "?state=closed", "closed");
 		html.put(`</p>`);
 		if (found.length)
-			putPulls(html, repo, found);
+			putPulls(html, found, false);
 		else
 			html.put(`<p class="panel-body">None here.</p>`);
 		html.put(`</div>`);
@@ -221,7 +221,7 @@ private:
 		sync.request(pull.repository);
 		logInfo("%s created pull request %d of %s from %s", viewer.account.get.name, pull.number,
 			pull.repository, pull.source);
-		req.redirect(HTTPStatus.seeOther, pullUrl(proposal.target, pull));
+		req.redirect(HTTPStatus.seeOther, pullUrl(pull));
 	}
 
 	/// Copy what proposal has into its target, and add it as pull, which gets its
@@ -301,7 +301,7 @@ private:
 			return;
 		}
 		logInfo("%s commented on pull request %d of %s", viewer.account.get.name, pull.number, repo.name);
-		req.redirect(HTTPStatus.seeOther, text(pullUrl(repo, pull), "#event-", id));
+		req.redirect(HTTPStatus.seeOther, text(pullUrl(pull), "#event-", id));
 	}
 
 	/// Comment on the line of draft, seen in a commit. Its ID, or 0 with an error in draft.
@@ -354,7 +354,7 @@ private:
 		}
 		logInfo("%s %s pull request %d of %s", viewer.account.get.name, approved ? "approved" : "rejected",
 			pull.number, repo.name);
-		req.redirect(HTTPStatus.seeOther, text(pullUrl(repo, pull), "#event-", id));
+		req.redirect(HTTPStatus.seeOther, text(pullUrl(pull), "#event-", id));
 	}
 
 	/// Merge a pull request, or show it again.
@@ -376,7 +376,7 @@ private:
 		// Others can be from or to the same branch
 		sync.request(repo.name);
 		logInfo("%s merged pull request %d of %s", viewer.account.get.name, pull.number, repo.name);
-		req.redirect(HTTPStatus.seeOther, pullUrl(repo, pull));
+		req.redirect(HTTPStatus.seeOther, pullUrl(pull));
 	}
 
 	/// Merge a pull request as account, who saw it with its last commit being seen. Text
@@ -435,7 +435,7 @@ private:
 		// The commit is all it takes to bring it back
 		logInfo("%s deleted branch %s of %s, which was at %s", viewer.account.get.name, pull.sourceBranch, source,
 			pull.head.toString());
-		req.redirect(HTTPStatus.seeOther, pullUrl(repo, pull));
+		req.redirect(HTTPStatus.seeOther, pullUrl(pull));
 	}
 
 	/// Repository having the branch of a merged pull request, or null if viewer cannot delete it,
@@ -496,7 +496,7 @@ private:
 		if (to == PullState.open)
 			sync.request(repo.name);
 		logInfo("%s set pull request %d of %s to %s", viewer.account.get.name, pull.number, repo.name, to.to!string);
-		req.redirect(HTTPStatus.seeOther, pullUrl(repo, pull));
+		req.redirect(HTTPStatus.seeOther, pullUrl(pull));
 	}
 
 	/// Change the title and description, or show the pull request again.
@@ -515,7 +515,7 @@ private:
 		}
 		pulls.edit(pull.id, title.get, description.get);
 		logInfo("%s edited pull request %d of %s", viewer.account.get.name, pull.number, repo.name);
-		req.redirect(HTTPStatus.seeOther, pullUrl(repo, pull));
+		req.redirect(HTTPStatus.seeOther, pullUrl(pull));
 	}
 
 	/// True if viewer can push to repo.
@@ -669,7 +669,7 @@ private:
 	/// Reply with a pull request, and draft in the form it is from.
 	void putPull(ref HTTPRequest req, ref const Viewer viewer, ref const Repository repo, Pull pull, Draft draft)
 	{
-		string url = pullUrl(repo, pull);
+		string url = pullUrl(pull);
 		bool known = viewer.account.isNull == false;
 		Comparison comparison = Comparison(nullable(pull.base), repo.divergence(pull.head, pull.base));
 		FileStat[] stats;
@@ -835,6 +835,28 @@ private:
 	}
 }
 
+/// Write a table of pull requests, telling the repository of each if mixed.
+void putPulls(ref Html html, Pull[] found, bool mixed)
+{
+	html.putf!(`<div class="scroll"><table class="list"><thead><tr><th>%s</th><th>Title</th><th>Into</th>`~
+		`<th>Author</th><th>Created</th></tr></thead><tbody>`)(mixed ? "Repository" : "#");
+	foreach (ref Pull pull; found)
+	{
+		if (mixed)
+			html.putf!`<tr><td class="nowrap"><a href="/repos/%s">%s</a> #%d</td><td class="clip">`(
+				encodeUrl(pull.repository), pull.repository, pull.number);
+		else
+			html.putf!`<tr><td>%d</td><td class="clip">`(pull.number);
+		if (pull.state != PullState.open)
+			putState(html, pull.state);
+		html.putf!`<a class="repo" href="%s">%s</a></td><td>%s</td><td>%s</td><td class="nowrap">`(
+			pullUrl(pull), pull.title, pull.branch, authorName(pull.author));
+		putAge(html, pull.created);
+		html.put(`</td></tr>`);
+	}
+	html.put(`</tbody></table></div>`);
+}
+
 private:
 
 /// Commit at the tip of a branch. Throws a 404 if there is no such one.
@@ -880,9 +902,9 @@ Trial tryOut(ref const Repository repo, ref const Pull pull)
 }
 
 /// URL of a pull request.
-string pullUrl(ref const Repository repo, ref const Pull pull)
+string pullUrl(ref const Pull pull)
 {
-	return text(pageUrl(repo, "pulls/"), pull.number);
+	return text("/repos/", encodeUrl(pull.repository), "/pulls/", pull.number);
 }
 
 /// Draft having nothing but an error.
@@ -941,24 +963,6 @@ void putState(ref Html html, PullState state)
 {
 	string name = state.to!string;
 	html.putf!`<span class="label %s">%s</span>`(name, name);
-}
-
-/// Write a table of pull requests.
-void putPulls(ref Html html, ref const Repository repo, Pull[] found)
-{
-	html.put(`<div class="scroll"><table class="list"><thead><tr><th>#</th><th>Title</th><th>Into</th>`~
-		`<th>Author</th><th>Created</th></tr></thead><tbody>`);
-	foreach (ref Pull pull; found)
-	{
-		html.putf!`<tr><td>%d</td><td class="clip">`(pull.number);
-		if (pull.state != PullState.open)
-			putState(html, pull.state);
-		html.putf!`<a class="repo" href="%s">%s</a></td><td>%s</td><td>%s</td><td class="nowrap">`(
-			pullUrl(repo, pull), pull.title, pull.branch, authorName(pull.author));
-		putAge(html, pull.created);
-		html.put(`</td></tr>`);
-	}
-	html.put(`</tbody></table></div>`);
 }
 
 /// Write whether an open pull request can be merged, with a button to do it if allowed.

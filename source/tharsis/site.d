@@ -10,6 +10,7 @@ import tharsis.account_pages : AccountPages;
 import tharsis.accounts : AccountStore, TooManyAttempts;
 import tharsis.cleanup : Cleaner;
 import tharsis.copies : Copies, CopyRunning;
+import tharsis.dashboard : Dashboard;
 import tharsis.database : Storage;
 import tharsis.finder : RepositoryFinder;
 import tharsis.forge : Forge;
@@ -57,7 +58,7 @@ HTTPServer createServer(RepositoryStore store, Storage storage, AccountStore acc
 {
 	// Forge accepts more from accounts, and from git
 	HTTPServer server = new HTTPServer().onError(toDelegate(&replyError)).maxUploadSize(VISITOR_FORM_LIMIT);
-	addStatic(server, "/", HOME, HTML);
+	addStatic(server, "/about", HOME, HTML);
 	addStatic(server, "/style.css", STYLE, "text/css; charset=utf-8");
 	addStatic(server, "/logo.svg", LOGO, "image/svg+xml");
 	addStatic(server, "/icons.svg", ICONS, "image/svg+xml");
@@ -83,6 +84,7 @@ HTTPServer createServer(RepositoryStore store, Storage storage, AccountStore acc
 		releases = new ReleaseStore(storage, accounts);
 		releasePages = new ReleasePages(releases, accounts, store, finder, locks, limits, uploadLimit);
 		releasePages.addRoutes(server);
+		new Dashboard(store, accounts, finder, pulls, HOME).addRoutes(server);
 		if (cleanup)
 			new Cleaner(store, finder, pulls, locks);
 		version (Posix)
@@ -90,6 +92,8 @@ HTTPServer createServer(RepositoryStore store, Storage storage, AccountStore acc
 				new SshServer(data, accounts, finder, locks, pushes, pushLimit,
 					webUrl.isNull ? null : webUrl.get.toString());
 	}
+	else
+		addStatic(server, "/", HOME, HTML);
 	new Forge(store, accounts, finder, locks, copies, pulls, sync, pushes, protections, limits, releases,
 		releasePages, pushLimit, sshUrl).addRoutes(server);
 	return server;

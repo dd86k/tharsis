@@ -28,6 +28,7 @@ import sections.busy : testBusy;
 import sections.cleanup : testCleanup;
 import sections.commandline : testCommandLine;
 import sections.create : testCreate;
+import sections.dashboard : testDashboard;
 import sections.deleteaccounts : testDeleteAccounts;
 import sections.forks : testForks;
 import sections.guessing : testGuessing;
@@ -65,6 +66,7 @@ shared static this()
 		"cleanup":         &testCleanup,
 		"command-line":    &testCommandLine,
 		"create":          &testCreate,
+		"dashboard":       &testDashboard,
 		"delete-accounts": &testDeleteAccounts,
 		"forks":           &testForks,
 		"guessing":        &testGuessing,

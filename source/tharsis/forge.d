@@ -206,7 +206,6 @@ private:
 	/// Reply with a page at url listing repos, or those matching the "q" argument.
 	void putList(ref HTTPRequest req, ref const Viewer viewer, string title, string url, Repository[] all)
 	{
-		import std.parallelism : parallel;
 		import std.uni : toLower;
 
 		string search = req.query("q");
@@ -215,29 +214,6 @@ private:
 		foreach (ref Repository repo; all)
 			if (toText(repo.name).toLower.canFind(needle))
 				repos ~= repo;
-
-		static struct Row
-		{
-			string description;
-			Commit[] tip;
-			bool failed;
-		}
-		Row[] rows = new Row[](repos.length);
-		foreach (size_t i, ref Row row; parallel(rows, 1))
-		{
-			try
-			{
-				row.description = repos[i].description();
-				Nullable!ObjectId head = repos[i].resolve(RevisionName.parse("HEAD").get);
-				if (head.isNull == false)
-					row.tip = repos[i].log(head.get, 1);
-			}
-			catch (Exception ex)
-			{
-				logWarning("Cannot read %s: %s", repos[i].name, ex.msg);
-				row.failed = true;
-			}
-		}
 
 		Html html;
 		html.putf!(`<main class="wide"><div class="panel"><div class="panel-title"><h1>%s</h1>`~
@@ -251,29 +227,7 @@ private:
 				`<p class="panel-body">No public repositories found. <a href="/login">Log in</a> to see others.</p>` :
 				`<p class="panel-body">No repositories found.</p>`);
 		else
-		{
-			html.put(`<div class="scroll"><table class="list"><thead><tr><th>Name</th>`~
-				`<th>Description</th><th>Last Change</th><th>Tip</th></tr></thead><tbody>`);
-			foreach (size_t i, ref Row row; rows)
-			{
-				html.putf!`<tr><td><a class="repo" href="%s">%s</a>`(repoUrl(repos[i]), repos[i].name);
-				if (accounts && accounts.isPublic(repos[i].name) == false)
-					html.put(` <span class="label private">private</span>`);
-				html.putf!`</td><td>%s</td>`(row.description);
-				if (row.tip.length)
-				{
-					html.put(`<td class="nowrap">`);
-					putAge(html, row.tip[0].time);
-					html.put(`</td><td class="clip">`);
-					putHash(html, repos[i], row.tip[0].id);
-					html.putf!` %s</td></tr>`(row.tip[0].subject);
-				}
-				else
-					html.putf!`<td></td><td class="muted">%s</td></tr>`(
-						row.failed ? "Cannot be read" : "No changesets yet");
-			}
-			html.put(`</tbody></table></div>`);
-		}
+			putRepositories(html, accounts, repos);
 		html.put(`</div></main>`);
 		replyPage(req, viewer, title, html);
 	}

@@ -315,7 +315,7 @@ private void checkRefs()
 private void checkHeads(string first)
 {
 	has("robots", page(VISITOR, url ~ "/robots.txt"), "User-agent: *\nDisallow: /*?\n");
-	foreach (string path; ["/", "/robots.txt", "/style.css", "/repos", "/repos/site", "/repos/site/changelog",
+	foreach (string path; ["/", "/about", "/robots.txt", "/style.css", "/repos", "/repos/site", "/repos/site/changelog",
 		"/repos/site/changeset/" ~ first, "/repos/site/compare?from=v2&into=v1", "/repos/site/files",
 		"/repos/site/raw?path=README.md", "/repos/site/refs", "/repos/missing"])
 	{

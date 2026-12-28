@@ -321,6 +321,18 @@ final class AccountStore
 		return members;
 	}
 
+	/// Names of the repositories of others that an account was given access to, sorted.
+	string[] memberships(ref const Account account)
+	{
+		string[] names;
+		synchronized (storage)
+			foreach (Row row; database.execute("SELECT name FROM repositories JOIN members "~
+				"ON members.repository = repositories.id WHERE account = ? ORDER BY name COLLATE NOCASE", account.id))
+				if (account.owns(row.peek!string(0)) == false)
+					names ~= row.peek!string(0);
+		return names;
+	}
+
 	/// Set who can use a repository, besides its owner and admins.
 	void setAccess(string repository, bool everyone, Access[long] members)
 	{
@@ -592,6 +604,10 @@ unittest
 	store.setAccess("bob/repo", false, [alice.id: Access.read]);
 	store.setAccess("Alice/repo", true, [bob.id: Access.write]);
 	store.setAccess("Alice2/repo", true, [bob.id: Access.write]);
+	assert(store.memberships(bob) == ["Alice/repo", "Alice2/repo"] && store.memberships(alice) == ["bob/repo"]);
+	store.setAccess("bob/own", false, [bob.id: Access.read]);
+	assert(store.memberships(bob).length == 2);
+	store.removeRepository("bob/own");
 
 	// Renamed repositories
 	store.setAccess("bob/new", true, [alice.id: Access.write]);

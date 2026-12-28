@@ -5,7 +5,7 @@ import std.conv : to;
 import std.datetime.systime : Clock, SysTime;
 import std.typecons : Nullable, nullable;
 import d2sqlite3;
-import tharsis.accounts : AccountStore;
+import tharsis.accounts : Account, AccountStore;
 import tharsis.database : Storage;
 import tharsis.git : Description, ObjectId;
 
@@ -231,6 +231,27 @@ final class PullStore
 		synchronized (storage)
 			return database.execute("SELECT count(*) FROM pulls WHERE (state = 'open') = ? AND repository = "~
 				"(SELECT id FROM repositories WHERE name = ?)", open, repository).oneValue!size_t;
+	}
+
+	/// Open pull requests made by an account, newest first.
+	Pull[] openBy(long author)
+	{
+		synchronized (storage)
+			return select("WHERE pulls.state = 'open' AND pulls.author = ? ORDER BY pulls.id DESC", author);
+	}
+
+	/// Open pull requests of others that an account did not review since they last changed,
+	/// newest first. Only for repositories that it owns or was allowed to push to.
+	/// NOTE: Admins can push to all others too, which does not count here.
+	Pull[] waitingFor(ref const Account account)
+	{
+		synchronized (storage)
+			return select("WHERE pulls.state = 'open' AND pulls.author IS NOT ?1 "~
+				"AND (substr(repositories.name, 1, length(?2)) = ?2 OR EXISTS (SELECT 1 FROM members "~
+				"WHERE members.repository = pulls.repository AND account = ?1 AND can_write)) "~
+				"AND NOT EXISTS (SELECT 1 FROM pull_events WHERE pull = pulls.id AND pull_events.author = ?1 "~
+				"AND kind IN ('approved', 'rejected') AND revision = pulls.head) "~
+				"ORDER BY pulls.id DESC", account.id, account.name ~ "/");
 	}
 
 	/// Open pull requests that a push to a repository can change.
@@ -476,7 +497,8 @@ unittest
 {
 	import core.thread : Thread;
 	import core.time : msecs;
-	import tharsis.accounts : Account, AccountName;
+	import std.algorithm.searching : canFind;
+	import tharsis.accounts : Access, AccountName;
 	import tharsis.password : Password;
 
 	Storage storage = new Storage(":memory:");
@@ -624,6 +646,37 @@ unittest
 	assert(events.length == 1 && events[0].kind == PullEvent.Kind.merged);
 	assert(events[0].author == "alice" && events[0].commit.get == two);
 	assert(pulls.review(found, alice.id, true, remark) == 0);
+
+	// Waiting for a review
+	Account admin = accounts.create(AccountName.parse("root").get, password, true).get;
+	Account carol = accounts.create(AccountName.parse("carol").get, password, false).get;
+	accounts.setAccess("alice/a", true, [carol.id: Access.read]);
+	pull = found;
+	pull.sourceBranch = "waiting";
+	pull.number = pulls.reserve("alice/a");
+	assert(pulls.add(pull));
+	pull = pulls.find("alice/a", pull.number).get;
+	bool waits(Account account)
+	{
+		foreach (ref Pull other; pulls.waitingFor(account))
+			if (other.id == pull.id)
+				return true;
+		return false;
+	}
+	assert(pulls.openBy(bob.id)[0] == pull && pulls.openBy(alice.id).length == 0);
+	assert(waits(alice) && waits(bob) == false && waits(carol) == false && waits(admin) == false);
+	accounts.setAccess("alice/a", true, [carol.id: Access.write]);
+	pulls.comment(pull.id, alice.id, remark);
+	assert(waits(alice) && waits(carol));
+	pulls.review(pull, alice.id, true, Remark());
+	assert(waits(alice) == false && waits(carol));
+	pulls.move(pull, pull.base, four);
+	pull = pulls.find("alice/a", pull.number).get;
+	assert(waits(alice));
+	pulls.review(pull, alice.id, false, remark);
+	assert(waits(alice) == false && waits(carol));
+	pulls.change(pull, PullState.open, PullState.closed, nullable(alice.id));
+	assert(waits(carol) == false && pulls.openBy(bob.id).canFind(pull) == false);
 
 	// What they are about can go away
 	accounts.renameRepository("alice/a", "alice/b");

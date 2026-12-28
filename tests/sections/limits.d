@@ -62,7 +62,7 @@ private void checkPages()
 	foreach (string path; ["/", "/style.css", "/robots.txt", "/login"])
 		same("free " ~ path, status(VISITOR, from("192.0.2.1") ~ (url ~ path)), "200");
 	same("log in", status(VISITOR, from("192.0.2.1") ~ ["-d", "name=alice&password=password1", url ~ "/login"]),
-		"303 " ~ repos);
+		format("303 %s/", url));
 	foreach (size_t i; 0 .. 8)
 		same("logged in", status("alice", from("192.0.2.1") ~ tools), "200");
 	same("made up session", status(VISITOR, from("192.0.2.1") ~ ["-b", "tharsis_session=x", tools]), "429");

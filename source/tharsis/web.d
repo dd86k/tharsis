@@ -173,23 +173,23 @@ unittest
 	assert(Form.parse(null).get("a") is null);
 }
 
-/// Path on this site from text, or the repositories if it could lead elsewhere.
+/// Path on this site from text, or the first page if it could lead elsewhere.
 string localPath(string text)
 {
 	import std.algorithm.searching : startsWith;
 	if (text.startsWith("/") == false || text.startsWith("//"))
-		return "/repos";
+		return "/";
 	// Browsers read backslashes as slashes
 	foreach (char c; text)
 		if (c <= ' ' || c >= 0x7f || c == '\\')
-			return "/repos";
+			return "/";
 	return text;
 }
 unittest
 {
 	assert(localPath("/repos/a?at=b") == "/repos/a?at=b");
 	foreach (string bad; [null, "", "//evil", `/\evil`, "http://evil", "/a\r\nb", "/\t/evil"])
-		assert(localPath(bad) == "/repos", bad);
+		assert(localPath(bad) == "/", bad);
 }
 
 /// Address of the pages, like "https://example.org:8080". Safe to paste in a shell.
@@ -310,7 +310,7 @@ string renderMenu(ref const Viewer viewer)
 	html.put(`<li><a href="/repos">Repositories</a></li>`);
 	if (viewer.admin)
 		html.put(`<li><a href="/users">Users</a></li>`);
-	html.put(`<li><a href="/">About</a></li>`);
+	html.put(`<li><a href="/about">About</a></li>`);
 	if (viewer.accounts && viewer.account.isNull)
 		html.put(`<li class="end"><a href="/login">Log in</a></li>`);
 	else if (viewer.accounts)

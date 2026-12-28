@@ -5,6 +5,8 @@ import std.conv : ConvException, text, to;
 import std.datetime.systime : Clock, SysTime;
 import std.typecons : Nullable;
 import ddhttpd;
+import ddlogger;
+import tharsis.accounts : AccountStore;
 import tharsis.git;
 import tharsis.graph : layoutGraph, putGraph;
 import tharsis.html : encodeUrl, Html;
@@ -236,6 +238,57 @@ void putArchives(ref Html html, ref const Repository repo, string at)
 {
 	html.putf!(`<a href="%s">.tar.gz</a> &middot; <a href="%s">.zip</a>`)(
 		archiveUrl(repo, at, ArchiveFormat.tarGz), archiveUrl(repo, at, ArchiveFormat.zip));
+}
+
+/// Write a table of repositories. Without accounts, none are marked private.
+void putRepositories(ref Html html, AccountStore accounts, Repository[] repos)
+{
+	import std.parallelism : parallel;
+
+	static struct Row
+	{
+		string description;
+		Commit[] tip;
+		bool failed;
+	}
+	Row[] rows = new Row[](repos.length);
+	foreach (size_t i, ref Row row; parallel(rows, 1))
+	{
+		try
+		{
+			row.description = repos[i].description();
+			Nullable!ObjectId head = repos[i].resolve(RevisionName.parse("HEAD").get);
+			if (head.isNull == false)
+				row.tip = repos[i].log(head.get, 1);
+		}
+		catch (Exception ex)
+		{
+			logWarning("Cannot read %s: %s", repos[i].name, ex.msg);
+			row.failed = true;
+		}
+	}
+
+	html.put(`<div class="scroll"><table class="list"><thead><tr><th>Name</th>`~
+		`<th>Description</th><th>Last Change</th><th>Tip</th></tr></thead><tbody>`);
+	foreach (size_t i, ref Row row; rows)
+	{
+		html.putf!`<tr><td><a class="repo" href="%s">%s</a>`(repoUrl(repos[i]), repos[i].name);
+		if (accounts && accounts.isPublic(repos[i].name) == false)
+			html.put(` <span class="label private">private</span>`);
+		html.putf!`</td><td>%s</td>`(row.description);
+		if (row.tip.length)
+		{
+			html.put(`<td class="nowrap">`);
+			putAge(html, row.tip[0].time);
+			html.put(`</td><td class="clip">`);
+			putHash(html, repos[i], row.tip[0].id);
+			html.putf!` %s</td></tr>`(row.tip[0].subject);
+		}
+		else
+			html.putf!`<td></td><td class="muted">%s</td></tr>`(
+				row.failed ? "Cannot be read" : "No changesets yet");
+	}
+	html.put(`</tbody></table></div>`);
 }
 
 /// Write a table of commits, with or without their graph. Links go to the element called

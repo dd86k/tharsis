@@ -28,6 +28,9 @@ Create an admin account, then start the server on <http://127.0.0.1:8080>:
 
 Admins create the accounts of others. New repositories are private at first.
 
+Once logged in, the first page has the pull requests waiting for your review, those you
+opened, and your repositories. Visitors get the home page there, which is also at `/about`.
+
 To only look at the repositories in a folder, without accounts or pushing:
 
 ```
