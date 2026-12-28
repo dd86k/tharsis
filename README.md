@@ -104,6 +104,9 @@ such limits.
 The proxy has to replace this header, or visitors can make up an address. Without
 the option, there are no limits.
 
+At most 4 searches run at once, for everyone together. To keep visitors from using those
+up, `--search accounts` only lets accounts search code. `--search none` turns it off.
+
 ### Upkeep
 
 - **Backups:** stop the server and copy the `--data` folder, which has everything.

@@ -23,6 +23,9 @@ void testCommandLine()
 	refused("no visits at all", "at least 1", binary, "--port", "0", "--data", folder, "--visitor-rate", "0");
 	refused("rate without header", "needs --visitor-header", binary, "--port", "0", "--data", folder,
 		"--visitor-rate", "5");
+	refused("bad search", "all, accounts, or none", binary, "--port", "0", "--data", folder, "--search", "some");
+	refused("search without accounts", "needs --data", binary, "--port", "0", "--browse", projects,
+		"--search", "accounts");
 	refused("empty header", "name of a header", binary, "--port", "0", "--data", folder, "--visitor-header", "");
 	refused("SSH without data", "needs --data", binary, "--port", "0", "--browse", projects,
 		"--ssh-url", "ssh://git@a");

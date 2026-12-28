@@ -8,6 +8,7 @@ import ddhttpd;
 import tharsis.git;
 import tharsis.graph : layoutGraph, putGraph;
 import tharsis.html : encodeUrl, Html;
+import tharsis.limits : VisitorLimits;
 import tharsis.markdown : renderMarkdown;
 import tharsis.web : Viewer;
 
@@ -146,7 +147,7 @@ string anchor(string path)
 //
 
 /// Begin a page with the repository bar. Tabs stay on the revision at, if any.
-Html startPage(ref const Viewer viewer, ref const Repository repo, Tab current, string at)
+Html startPage(ref const Viewer viewer, const VisitorLimits limits, ref const Repository repo, Tab current, string at)
 {
 	Html html;
 	string query = at.length ? "?at=" ~ encodeUrl(at) : null;
@@ -169,7 +170,8 @@ Html startPage(ref const Viewer viewer, ref const Repository repo, Tab current, 
 	tab(Tab.summary, repoUrl(repo), "Summary");
 	tab(Tab.changelog, pageUrl(repo, "changelog") ~ query, "Changelog");
 	tab(Tab.files, pageUrl(repo, "files") ~ query, "Files");
-	tab(Tab.search, pageUrl(repo, "search") ~ query, "Search");
+	if (limits.canSearch(viewer))
+		tab(Tab.search, pageUrl(repo, "search") ~ query, "Search");
 	tab(Tab.refs, pageUrl(repo, "refs"), "Branches & Tags");
 	if (viewer.accounts)
 	{

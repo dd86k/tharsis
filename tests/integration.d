@@ -42,6 +42,7 @@ import sections.pushes : testPushes;
 import sections.releases : testReleases;
 import sections.reviewing : testReviewing;
 import sections.search : testSearch;
+import sections.searchaccess : testSearchAccess;
 import sections.settings : testSettings;
 import sections.ssh : testSsh;
 import sections.transport : testTransport;
@@ -76,6 +77,7 @@ shared static this()
 		"releases":        &testReleases,
 		"reviewing":       &testReviewing,
 		"search":          &testSearch,
+		"search-access":   &testSearchAccess,
 		"settings":        &testSettings,
 		"ssh":             &testSsh,
 		"transport":       &testTransport,

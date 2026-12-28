@@ -4,7 +4,7 @@ module main;
 import core.thread : Thread;
 import core.time : hours;
 import std.algorithm.comparison : min;
-import std.conv : text;
+import std.conv : ConvException, text, to;
 import std.file : mkdirRecurse;
 import std.getopt : defaultGetoptPrinter, getopt, GetoptResult;
 import std.parallelism : totalCPUs;
@@ -13,7 +13,7 @@ import std.stdio : stderr;
 import std.typecons : Nullable;
 import tharsis.accounts : Account, AccountName, AccountStore;
 import tharsis.database : Storage;
-import tharsis.limits : LimitRules, VISITOR_RATE;
+import tharsis.limits : LimitRules, SearchAccess, VISITOR_RATE;
 import tharsis.password : Password;
 import tharsis.site : createServer;
 import tharsis.ssh;
@@ -40,6 +40,7 @@ int main(string[] args)
 	string sshKey;
 	long sshSession;
 	LimitRules rules;
+	string searchText = "all";
 
 	GetoptResult opts;
 	try
@@ -56,6 +57,7 @@ int main(string[] args)
 				"in front always has to set, such as X-Real-IP", &rules.header,
 			"visitor-rate", text("Pages and Git requests for each of them in a minute (default: ", VISITOR_RATE, ")"),
 				&rules.rate,
+			"search", "Who can search code: all, accounts, or none (default: all)", &searchText,
 			"ssh-url", "Let accounts use SSH, with sshd set up as in the README and reached at this address, "~
 				"such as ssh://git@example.org", &sshText,
 			"web-url", "Address of the pages, such as https://git.example.org, for links shown after pushing over SSH. "~
@@ -78,6 +80,12 @@ int main(string[] args)
 			throw new Exception("--visitor-rate needs --visitor-header NAME");
 		if (rules.header && rules.header.length == 0)
 			throw new Exception("--visitor-header needs the name of a header");
+		try
+			rules.search = searchText.to!SearchAccess;
+		catch (ConvException)
+			throw new Exception("--search needs all, accounts, or none");
+		if (rules.search == SearchAccess.accounts && browse.length)
+			throw new Exception("--search accounts needs --data, as --browse has no accounts");
 		if (data.length && browse.length)
 			throw new Exception("--data and --browse cannot be used together");
 		if (admin && data.length == 0)

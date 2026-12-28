@@ -134,7 +134,7 @@ private:
 		if (more)
 			found = found[0 .. PAGE_SIZE];
 
-		Html html = startPage(viewer, repo, Tab.pulls, null);
+		Html html = startPage(viewer, limits, repo, Tab.pulls, null);
 		html.put(`<div class="panel"><div class="panel-title"><h1>Pull Requests</h1>`);
 		if (canPush(viewer, repo))
 			html.putf!`<a class="tools button" href="%s">New pull request</a>`(pageUrl(repo, "pulls/new"));
@@ -618,7 +618,7 @@ private:
 	{
 		Ref[] refs = proposal.source.refs();
 		string url = pageUrl(proposal.source, "pulls/new");
-		Html html = startPage(viewer, proposal.source, Tab.pulls, null);
+		Html html = startPage(viewer, limits, proposal.source, Tab.pulls, null);
 		html.put(`<div class="panel"><h1 class="panel-title">New pull request</h1>`);
 		putNotices(html, error, null);
 		html.putf!`<form class="panel-body tools" action="%s"><label>Merge <select name="from">`(url);
@@ -685,7 +685,7 @@ private:
 		if (draft.spot.isNull == false && discussion.hasDraft == false)
 			draft.error = NO_LINE;
 
-		Html html = startPage(viewer, repo, Tab.pulls, null);
+		Html html = startPage(viewer, limits, repo, Tab.pulls, null);
 		html.putf!`<div class="panel"><div class="panel-title"><h1>#%d %s</h1>`(pull.number, pull.title);
 		putState(html, pull.state);
 		html.put(`</div>`);

@@ -12,7 +12,7 @@ import tharsis.copies : Copies;
 import tharsis.finder : refuse, RepositoryFinder;
 import tharsis.git;
 import tharsis.html : encodeUrl, Html;
-import tharsis.limits : VisitorLimited, VisitorLimits, VisitorSlot;
+import tharsis.limits : SearchAccess, VisitorLimited, VisitorLimits, VisitorSlot;
 import tharsis.locks : Hold, RepositoryLocks, Use;
 import tharsis.parts;
 import tharsis.protection : Protections;
@@ -116,7 +116,8 @@ class Forge
 		add(repo ~ "/files", &replyFiles);
 		add(repo ~ "/raw", &replyRaw);
 		add(repo ~ "/refs", &replyRefs);
-		add(repo ~ "/search", &replySearch);
+		if (limits.search != SearchAccess.none)
+			add(repo ~ "/search", &replySearch);
 		if (accounts)
 		{
 			add("/repos/:owner", &replyOwner);
@@ -454,7 +455,7 @@ private:
 		Viewer viewer = identify(req, accounts);
 		Repository repo = finder.find(req, viewer);
 		string head = repo.headName();
-		Html html = startPage(viewer, repo, Tab.summary, head);
+		Html html = startPage(viewer, limits, repo, Tab.summary, head);
 
 		html.putf!`<div class="panel"><div class="panel-title"><h1>%s</h1>`(repo.name);
 		if (viewer.account.isNull == false)
@@ -532,7 +533,7 @@ private:
 		string title = path.isRoot ? repo.name ~ " changelog" : text(repo.name, "/", path, " history");
 		if (found.isNull)
 		{
-			Html html = startPage(viewer, repo, Tab.changelog, null);
+			Html html = startPage(viewer, limits, repo, Tab.changelog, null);
 			putEmpty(html, repo.headName());
 			replyPage(req, viewer, title, html);
 			return;
@@ -547,7 +548,7 @@ private:
 			commits = commits[0 .. PAGE_SIZE];
 		Ref[] refs = repo.refs();
 
-		Html html = startPage(viewer, repo, Tab.changelog, target.name);
+		Html html = startPage(viewer, limits, repo, Tab.changelog, target.name);
 		html.put(`<div class="panel"><div class="panel-title"><h1>`);
 		string head = repo.headName();
 		if (path.isRoot)
@@ -593,7 +594,7 @@ private:
 		Target target = parseTarget(repo, req.params["commit"]);
 		Commit commit = repo.log(target.commit, 1)[0];
 
-		Html html = startPage(viewer, repo, Tab.changelog, commit.id.toString());
+		Html html = startPage(viewer, limits, repo, Tab.changelog, commit.id.toString());
 		html.putf!(`<div class="panel"><div class="panel-title"><h1>Changeset %s</h1>`~
 			`<a class="tools button" href="%s">Browse files</a></div>`~
 			`<pre class="panel-body message">%s</pre><dl class="panel-body facts">`~
@@ -632,7 +633,7 @@ private:
 		Nullable!Target found = findTarget(req, repo, "into");
 		if (found.isNull)
 		{
-			Html html = startPage(viewer, repo, Tab.changelog, null);
+			Html html = startPage(viewer, limits, repo, Tab.changelog, null);
 			putEmpty(html, repo.headName());
 			replyPage(req, viewer, title, html);
 			return;
@@ -645,7 +646,7 @@ private:
 				from = parseTarget(repo, name);
 		Ref[] refs = repo.refs();
 
-		Html html = startPage(viewer, repo, Tab.changelog, from.name);
+		Html html = startPage(viewer, limits, repo, Tab.changelog, from.name);
 		html.putf!(`<div class="panel"><h1 class="panel-title">Compare</h1>`~
 			`<form class="panel-body tools" action="%s"><label>Changes from <select name="from">`)(
 			pageUrl(repo, "compare"));
@@ -683,7 +684,7 @@ private:
 		TreePath path = findPath(req);
 		if (found.isNull)
 		{
-			Html html = startPage(viewer, repo, Tab.files, null);
+			Html html = startPage(viewer, limits, repo, Tab.files, null);
 			putEmpty(html, repo.headName());
 			replyPage(req, viewer, repo.name ~ " files", html);
 			return;
@@ -694,13 +695,13 @@ private:
 		if (path.isRoot == false)
 			entry = findEntry(repo, target, path);
 
-		Html html = startPage(viewer, repo, Tab.files, target.name);
+		Html html = startPage(viewer, limits, repo, Tab.files, target.name);
 		html.put(`<div class="panel"><div class="panel-title"><h1>`);
 		putBreadcrumbs(html, repo, target, path);
 		html.put(`</h1>`);
 		if (path.isRoot == false)
 			html.putf!`<a class="button" href="%s">History</a>`(fileUrl(repo, "changelog", target.name, path));
-		if (path.isRoot == false && entry.kind == TreeEntry.Kind.directory)
+		if (path.isRoot == false && entry.kind == TreeEntry.Kind.directory && limits.canSearch(viewer))
 			html.putf!`<a class="button" href="%s">Search</a>`(fileUrl(repo, "search", target.name, path));
 		putSwitcher(html, pageUrl(repo, "files"), repo.refs(), target.name, path);
 		html.put(`</div>`);
@@ -753,13 +754,15 @@ private:
 	void replySearch(ref HTTPRequest req)
 	{
 		Viewer viewer = identify(req, accounts);
+		if (limits.canSearch(viewer) == false)
+			throw new LoginRequired(req);
 		Repository repo = finder.find(req, viewer);
 		string title = repo.name ~ " search";
 		Nullable!Target found = findTarget(req, repo);
 		TreePath path = findPath(req);
 		if (found.isNull)
 		{
-			Html html = startPage(viewer, repo, Tab.search, null);
+			Html html = startPage(viewer, limits, repo, Tab.search, null);
 			putEmpty(html, repo.headName());
 			replyPage(req, viewer, title, html);
 			return;
@@ -773,7 +776,7 @@ private:
 		bool matchCase = req.query("case").length != 0;
 		Nullable!SearchText wanted = SearchText.parse(asked);
 
-		Html html = startPage(viewer, repo, Tab.search, target.name);
+		Html html = startPage(viewer, limits, repo, Tab.search, target.name);
 		html.putf!(`<div class="panel"><h1 class="panel-title">Search</h1><form class="panel-body tools" action="%s">`~
 			`<input type="search" name="q" value="%s" maxlength="%d" aria-label="Text to find" required%s> `)(
 			pageUrl(repo, "search"), asked, SearchText.LENGTH_MAX, asked.length ? "" : " autofocus");
@@ -829,7 +832,7 @@ private:
 		Viewer viewer = identify(req, accounts);
 		Repository repo = finder.find(req, viewer);
 		Ref[] refs = repo.refs();
-		Html html = startPage(viewer, repo, Tab.refs, null);
+		Html html = startPage(viewer, limits, repo, Tab.refs, null);
 		long[string] numbers;
 		if (accounts)
 			numbers = releases.numbers(repo.name);
@@ -1229,7 +1232,7 @@ private:
 		Settings settings, string error)
 	{
 		string url = pageUrl(repo, "settings");
-		Html html = startPage(viewer, repo, Tab.settings, null);
+		Html html = startPage(viewer, limits, repo, Tab.settings, null);
 		putNotices(html, error, error is null && req.query("saved") ? "Saved." : null);
 		html.putf!(`<div class="panel"><h1 class="panel-title">Access</h1>`~
 			`<form class="panel-body form" method="post" action="%s">`)(url);

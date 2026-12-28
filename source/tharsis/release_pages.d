@@ -113,7 +113,7 @@ private:
 		if (more)
 			found = found[0 .. RELEASES_SIZE];
 
-		Html html = startPage(viewer, repo, Tab.releases, null);
+		Html html = startPage(viewer, limits, repo, Tab.releases, null);
 		html.put(`<div class="panel"><div class="panel-title"><h1>Releases</h1>`);
 		if (canPush(viewer, repo))
 			html.putf!`<a class="tools button" href="%s">New release</a>`(pageUrl(repo, "releases/new"));
@@ -189,7 +189,7 @@ private:
 		string notes, string error)
 	{
 		long[string] numbers = releases.numbers(repo.name);
-		Html html = startPage(viewer, repo, Tab.releases, null);
+		Html html = startPage(viewer, limits, repo, Tab.releases, null);
 		html.put(`<div class="panel"><h1 class="panel-title">New release</h1>`);
 		putNotices(html, error, null);
 		Ref[] tags;
@@ -232,7 +232,7 @@ private:
 	void putPage(ref HTTPRequest req, ref const Viewer viewer, ref const Repository repo, ref const Release release,
 		string error)
 	{
-		Html html = startPage(viewer, repo, Tab.releases, null);
+		Html html = startPage(viewer, limits, repo, Tab.releases, null);
 		putNotices(html, error, null);
 		ReleaseFile[] files = putRelease(html, repo, repo.refs(), release, "h1");
 		if (canPush(viewer, repo))

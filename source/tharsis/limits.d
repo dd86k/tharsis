@@ -11,7 +11,7 @@ import std.conv : text;
 import ddhttpd;
 import ddlogger;
 import tharsis.accounts : AccountStore;
-import tharsis.web : identify;
+import tharsis.web : identify, Viewer;
 
 /// Pages and git requests for each visitor in a minute, unless told otherwise.
 enum uint VISITOR_RATE = 120;
@@ -20,13 +20,24 @@ private enum size_t CLONES_MAX = 8;
 /// Searches each visitor can have running.
 private enum size_t SEARCHES_MAX = 2;
 
-/// What visitors can do.
+/// Who can search code.
+enum SearchAccess
+{
+	all,
+	/// Only when logged in.
+	accounts,
+	none,
+}
+
+/// What visitors can do, and who can search.
 struct LimitRules
 {
 	/// Header in which the proxy gives the address, or empty for no limits.
 	string header;
 	/// Pages and git requests in a minute.
 	uint rate = VISITOR_RATE;
+	/// Who can search code.
+	SearchAccess search;
 }
 
 /// Thrown when a visitor has to wait. The message tells why, for the visitor to read.
@@ -49,6 +60,20 @@ final class VisitorLimits
 		this.rules = rules;
 		this.accounts = accounts;
 		step = 1.minutes / rules.rate;
+	}
+
+	/// Who can search code.
+	SearchAccess search() const { return rules.search; }
+
+	/// True if viewer can search code.
+	bool canSearch(ref const Viewer viewer) const
+	{
+		final switch (rules.search)
+		{
+		case SearchAccess.all:      return true;
+		case SearchAccess.accounts: return viewer.account.isNull == false;
+		case SearchAccess.none:     return false;
+		}
 	}
 
 	/// Handler that counts what visitors ask for.
