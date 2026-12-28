@@ -20,6 +20,7 @@ import std.stdio : stderr, writefln, writeln;
 import harness;
 import sections.access : testAccess;
 import sections.accounts : testAccounts;
+import sections.archives : testArchives;
 import sections.blame : testBlame;
 import sections.branches : testBranches;
 import sections.browse : testBrowse;
@@ -56,6 +57,7 @@ shared static this()
 	SECTIONS = [
 		"access":          &testAccess,
 		"accounts":        &testAccounts,
+		"archives":        &testArchives,
 		"blame":           &testBlame,
 		"branches":        &testBranches,
 		"browse":          &testBrowse,

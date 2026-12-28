@@ -2,8 +2,9 @@
 
 A self-hosted Git forge written in D, highly inspired by
 [Kallithea](https://kallithea-scm.org/). It has accounts, public and private
-repositories, forks, pull requests with reviews, code search, blame, releases with files, and
-cloning and pushing over HTTP and SSH. Pages work without JavaScript.
+repositories, forks, pull requests with reviews, code search, blame, releases with files,
+downloads as `.tar.gz` or `.zip`, and cloning and pushing over HTTP and SSH. Pages work
+without JavaScript.
 
 It is in early development, and there is no release yet.
 
@@ -59,6 +60,7 @@ With nginx, and `--visitor-header X-Real-IP`:
 ```
 location / {
 	proxy_pass http://127.0.0.1:8080;
+	proxy_http_version 1.1;
 	proxy_set_header Host $http_host;
 	proxy_set_header X-Real-IP $remote_addr;
 	proxy_set_header X-Forwarded-Proto $scheme;
@@ -97,16 +99,16 @@ the pages, for the pull request links that Git shows after a push.
 ### Visitor limits
 
 With `--visitor-header`, each address can make 120 requests a minute without an
-account (see `--visitor-rate`), and run 8 clones, 2 searches, and 2 blames at once.
-Past that, it gets a `429 Too Many Requests` telling why and when to try again.
-Accounts have no such limits.
+account (see `--visitor-rate`), and run 8 clones, 2 searches, 2 blames, and 2 archive
+downloads at once. Past that, it gets a `429 Too Many Requests` telling why and when to
+try again. Accounts have no such limits.
 
 The proxy has to replace this header, or visitors can make up an address. Without
 the option, there are no limits.
 
-At most 4 searches and 4 blames run at once, for everyone together. To keep visitors
-from using up the searches, `--search accounts` only lets accounts search code.
-`--search none` turns it off.
+At most 4 searches, 4 blames, and 8 archive downloads run at once, for everyone
+together. To keep visitors from using up the searches, `--search accounts` only lets
+accounts search code. `--search none` turns it off.
 
 ### Upkeep
 

@@ -21,6 +21,8 @@ private enum size_t CLONES_MAX = 8;
 private enum size_t SEARCHES_MAX = 2;
 /// Files each visitor can have being blamed.
 private enum size_t BLAMES_MAX = 2;
+/// Archives each visitor can have being downloaded.
+private enum size_t ARCHIVES_MAX = 2;
 
 /// Who can search code.
 enum SearchAccess
@@ -113,9 +115,12 @@ final class VisitorLimits
 	/// Start a blame for a visitor. Throws VisitorLimited if they have too many.
 	VisitorSlot takeBlame(ref HTTPRequest req) { return take(req, Work.blame); }
 
+	/// Start an archive for a visitor. Throws VisitorLimited if they have too many.
+	VisitorSlot takeArchive(ref HTTPRequest req) { return take(req, Work.archive); }
+
 private:
 	/// What goes on after a request came in.
-	enum Work { clone, search, blame }
+	enum Work { clone, search, blame, archive }
 
 	/// What a visitor used up.
 	static struct Usage
@@ -152,8 +157,8 @@ private:
 		string visitor = visitorOf(req);
 		if (visitor)
 		{
-			static immutable size_t[Work.max + 1] MOST = [CLONES_MAX, SEARCHES_MAX, BLAMES_MAX];
-			static immutable string[Work.max + 1] NAMES = [" clones", " searches", " blames"];
+			static immutable size_t[Work.max + 1] MOST = [CLONES_MAX, SEARCHES_MAX, BLAMES_MAX, ARCHIVES_MAX];
+			static immutable string[Work.max + 1] NAMES = [" clones", " searches", " blames", " archives"];
 			size_t most = MOST[work];
 			bool full;
 			synchronized (this)
@@ -231,7 +236,7 @@ private:
 	}
 }
 
-/// Clone, search, or blame of a visitor, until released.
+/// Clone, search, blame, or archive of a visitor, until released.
 final class VisitorSlot
 {
 	private VisitorLimits limits;

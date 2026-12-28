@@ -121,6 +121,12 @@ string fileUrl(ref const Repository repo, string page, string at, TreePath path)
 	return path.isRoot ? url : url ~ "&path=" ~ encodeUrl(path.toString());
 }
 
+/// URL to download all files at a revision.
+string archiveUrl(ref const Repository repo, string at, ArchiveFormat format)
+{
+	return fileUrl(repo, "archive", at, TreePath()) ~ "&format=" ~ format;
+}
+
 /// URL of a commit, at the element called place unless null.
 string commitUrl(ref const Repository repo, ref const ObjectId id, string place = null)
 {
@@ -223,6 +229,13 @@ void putLabel(ref Html html, ref const Repository repo, ref const Ref item)
 	html.putf!`<a class="label %s" href="%s?at=%s">%s</a>`(
 		item.kind == Ref.Kind.tag ? "tag" : "branch",
 		pageUrl(repo, "changelog"), encodeUrl(item.name), item.name);
+}
+
+/// Write links to download all files at a revision.
+void putArchives(ref Html html, ref const Repository repo, string at)
+{
+	html.putf!(`<a href="%s">.tar.gz</a> &middot; <a href="%s">.zip</a>`)(
+		archiveUrl(repo, at, ArchiveFormat.tarGz), archiveUrl(repo, at, ArchiveFormat.zip));
 }
 
 /// Write a table of commits, with or without their graph. Links go to the element called
@@ -596,6 +609,8 @@ void putRefs(ref Html html, ref const Repository repo, Ref[] refs, Ref.Kind kind
 		putAge(html, item.time);
 		html.putf!`</td><td class="nowrap"><a href="%s">Files</a>`(
 			fileUrl(repo, "files", item.name, TreePath()));
+		html.put(` &middot; `);
+		putArchives(html, repo, item.name);
 		if (item.name != head)
 			html.putf!` &middot; <a href="%s">Compare</a>`(compareUrl(repo, item.name, head));
 		if (putLinks)

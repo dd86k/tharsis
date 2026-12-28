@@ -441,6 +441,13 @@ enum Service : string
 	push = "receive-pack",
 }
 
+/// Kind of archive, by the name git has for it, which is also its extension.
+enum ArchiveFormat : string
+{
+	tarGz = "tar.gz",
+	zip = "zip",
+}
+
 /// Branches that a push cannot delete or rewrite. See tharsis.protection for the hook.
 struct Guard
 {
@@ -807,6 +814,25 @@ struct Repository
 			commit.toString(), "--", path.toString()]), inputOf(null), environment());
 	}
 
+	/// Start packing the files of a commit into an archive, all in a folder. The process
+	/// fails if some cannot be read, after part of the output.
+	ProcessStream archive(ObjectId commit, ArchiveFormat format, string folder) const
+	{
+		string[] config = [
+			// Git does this one by itself
+			"-c", "tar.tar.gz.command=git archive gzip",
+			// Files with export-subst can ask for the signature of the commit
+			"-c", "gpg.program=false", "-c", "gpg.x509.program=false", "-c", "gpg.ssh.program=false",
+			// Same archive on any server
+			"-c", "tar.umask=0002", "-c", "core.autocrlf=false", "-c", "core.eol=lf"];
+		foreach (string key; ["smudge", "process", "required"])
+			foreach (string name; configured("filter", key))
+				config ~= "--config-env=" ~ name ~ "." ~ key ~ "=" ~
+					(key == "required" ? "THARSIS_FALSE" : "THARSIS_EMPTY");
+		return start(command(["archive", "--format=" ~ format, "--prefix=" ~ folder ~ "/", commit.toString()],
+			config), inputOf(null), environment());
+	}
+
 	/// Line counts for files changed in span.
 	FileStat[] stats(Span span) const
 	{
@@ -1168,6 +1194,7 @@ private:
 			// Only from files. Configuration can replace a path by a URL running a program
 			"GIT_ALLOW_PROTOCOL": "file",
 			"THARSIS_FALSE": "false",
+			"THARSIS_EMPTY": "",
 			"LC_ALL": "C",
 			"GIT_NO_LAZY_FETCH": "1",
 			"GIT_OPTIONAL_LOCKS": "0",

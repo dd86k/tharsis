@@ -23,9 +23,9 @@ void testAccess()
 			format("303 %s/login?next=/repos/%s", url, path));
 		same(path ~ " as user", status("Bob", repos ~ "/" ~ path), "404");
 	}
-	foreach (string path; ["blame?path=file", "changelog", "changeset/main", "compare?from=main", "files", "fork",
-		"forks", "pulls", "pulls/1", "pulls/new", "raw?path=file", "refs", "releases", "releases/1", "releases/1/file",
-		"releases/new", "settings"])
+	foreach (string path; ["archive?format=zip", "blame?path=file", "changelog", "changeset/main", "compare?from=main",
+		"files", "fork", "forks", "pulls", "pulls/1", "pulls/new", "raw?path=file", "refs", "releases", "releases/1",
+		"releases/1/file", "releases/new", "settings"])
 	{
 		same(format("private %s as visitor", path), status(VISITOR, repos ~ "/alice/tools/" ~ path)[0 .. 3], "303");
 		same(format("private %s as user", path), status("Bob", repos ~ "/alice/tools/" ~ path), "404");

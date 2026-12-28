@@ -8,6 +8,7 @@ import std.typecons : Nullable;
 import ddhttpd;
 import ddlogger;
 import tharsis.accounts : Access, Account, AccountName, AccountStore;
+import tharsis.archive : parseFormat, replyArchive;
 import tharsis.blame : putBlame, startBlame;
 import tharsis.copies : Copies;
 import tharsis.finder : refuse, RepositoryFinder;
@@ -112,6 +113,7 @@ class Forge
 		add("/repos/", &replyList);
 		string repo = accounts ? "/repos/:owner/:repo" : "/repos/:repo";
 		add(repo, &replySummary);
+		add(repo ~ "/archive", &replyDownload);
 		add(repo ~ "/changelog", &replyChangelog);
 		add(repo ~ "/changeset/:commit", &replyChangeset);
 		add(repo ~ "/compare", &replyCompare);
@@ -708,6 +710,10 @@ private:
 			html.putf!`<a class="button" href="%s">History</a>`(fileUrl(repo, "changelog", target.name, path));
 		if (path.isRoot == false && entry.kind == TreeEntry.Kind.directory && limits.canSearch(viewer))
 			html.putf!`<a class="button" href="%s">Search</a>`(fileUrl(repo, "search", target.name, path));
+		if (path.isRoot)
+			foreach (ArchiveFormat format; [EnumMembers!ArchiveFormat])
+				html.putf!`<a class="button" href="%s">Download .%s</a>`(archiveUrl(repo, target.name, format),
+					cast(string)format);
 		putSwitcher(html, pageUrl(repo, "files"), repo.refs(), target.name, path);
 		html.put(`</div>`);
 		final switch (entry.kind)
@@ -878,6 +884,21 @@ private:
 			return html.data;
 		}
 		replyQuery(req, viewer, title, search, slot, &render);
+	}
+
+	/// Reply with all files of the "at" revision, as an archive of the kind in the "format" argument.
+	void replyDownload(ref HTTPRequest req)
+	{
+		Viewer viewer = identify(req, accounts);
+		Repository repo = finder.find(req, viewer);
+		Nullable!ArchiveFormat format = parseFormat(req.query("format"));
+		if (format.isNull)
+			throw new HTTPServerException(HTTPStatus.badRequest, "The format has to be tar.gz or zip");
+		Nullable!Target target = findTarget(req, repo);
+		if (target.isNull)
+			throw new HTTPServerException(HTTPStatus.notFound);
+		VisitorSlot slot = viewer.account.isNull ? limits.takeArchive(req) : null;
+		replyArchive(req, repo, target.get, format.get, slot);
 	}
 
 	/// Reply with all branches and tags.

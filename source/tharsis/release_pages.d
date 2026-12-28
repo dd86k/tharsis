@@ -294,6 +294,12 @@ private:
 			html.put(renderMarkdown(release.notes, (string page, TreePath path) => fileUrl(repo, page, at, path)));
 			html.put(`</div>`);
 		}
+		if (tag.isNull == false)
+		{
+			html.put(`<p class="panel-body">Source code: `);
+			putArchives(html, repo, tag.get.name);
+			html.put(`</p>`);
+		}
 		ReleaseFile[] files = releases.files(release.id);
 		if (files.length == 0)
 			return files;

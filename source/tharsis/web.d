@@ -48,7 +48,7 @@ class LoginRequired : Exception
 		{
 			next = encodeUrl(req.path);
 			char separator = '?';
-			foreach (string key; ["at", "path", "page", "from", "into", "state", "on", "q", "case", "tag"])
+			foreach (string key; ["at", "path", "page", "from", "into", "state", "on", "q", "case", "tag", "format"])
 				if (string value = req.query(key))
 				{
 					next ~= separator ~ key ~ "=" ~ encodeUrl(value);
