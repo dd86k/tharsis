@@ -26,8 +26,8 @@ void testBrowse()
 	content = page(VISITOR, url ~ "/repos/work");
 	has("summary", content, "First change");
 	has("readme", content, "Hello</h1>");
-	foreach (string path; ["/repos/work/changelog", "/repos/work/files", "/repos/work/refs", "/repos/work/search",
-		"/repos/work/raw?path=README.md", "/repos/new"])
+	foreach (string path; ["/repos/work/blame?path=README.md", "/repos/work/changelog", "/repos/work/files",
+		"/repos/work/refs", "/repos/work/search", "/repos/work/raw?path=README.md", "/repos/new"])
 		same(path, status(VISITOR, url ~ path), "200");
 	foreach (string path; ["/repos/plain", "/repos/work%2f.git", "/repos/work/settings", "/new", "/login", "/users",
 		"/repos/work/fork", "/repos/work/forks", "/repos/work/pulls", "/repos/work/x"])

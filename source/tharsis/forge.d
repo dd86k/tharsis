@@ -8,6 +8,7 @@ import std.typecons : Nullable;
 import ddhttpd;
 import ddlogger;
 import tharsis.accounts : Access, Account, AccountName, AccountStore;
+import tharsis.blame : putBlame, startBlame;
 import tharsis.copies : Copies;
 import tharsis.finder : refuse, RepositoryFinder;
 import tharsis.git;
@@ -19,9 +20,10 @@ import tharsis.protection : Protections;
 import tharsis.pull_sync : PullSync;
 import tharsis.pulls : PullStore;
 import tharsis.pushes : Push, Pushes;
+import tharsis.query : GitQuery;
 import tharsis.release_pages : ReleasePages, releaseUrl;
 import tharsis.releases : Release, ReleaseStore;
-import tharsis.search : FILE_LINES, PAGE_LINES, putFindings, Search, searchUrl;
+import tharsis.search : FILE_LINES, PAGE_LINES, putFindings, searchUrl, startSearch;
 import tharsis.ssh : SshUrl;
 import tharsis.store : PendingRepository, RepositoryName, RepositoryStore, TRASH_DAYS;
 import tharsis.transport : isCompressed, Login, parseLogin, parseService, replyAdvertisement,
@@ -113,6 +115,7 @@ class Forge
 		add(repo ~ "/changelog", &replyChangelog);
 		add(repo ~ "/changeset/:commit", &replyChangeset);
 		add(repo ~ "/compare", &replyCompare);
+		add(repo ~ "/blame", &replyBlame);
 		add(repo ~ "/files", &replyFiles);
 		add(repo ~ "/raw", &replyRaw);
 		add(repo ~ "/refs", &replyRefs);
@@ -699,6 +702,8 @@ private:
 		html.put(`<div class="panel"><div class="panel-title"><h1>`);
 		putBreadcrumbs(html, repo, target, path);
 		html.put(`</h1>`);
+		if (entry.kind == TreeEntry.Kind.file)
+			html.putf!`<a class="button" href="%s">Blame</a>`(fileUrl(repo, "blame", target.name, path));
 		if (path.isRoot == false)
 			html.putf!`<a class="button" href="%s">History</a>`(fileUrl(repo, "changelog", target.name, path));
 		if (path.isRoot == false && entry.kind == TreeEntry.Kind.directory && limits.canSearch(viewer))
@@ -721,6 +726,65 @@ private:
 		}
 		html.put(`</div></main>`);
 		replyPage(req, viewer, text(repo.name, "/", path), html);
+	}
+
+	/// Reply with the file at the "path" argument, and the changeset each line comes from.
+	void replyBlame(ref HTTPRequest req)
+	{
+		Viewer viewer = identify(req, accounts);
+		Repository repo = finder.find(req, viewer);
+		Nullable!Target found = findTarget(req, repo);
+		TreePath path = findPath(req);
+		if (found.isNull || path.isRoot)
+			throw new HTTPServerException(HTTPStatus.notFound);
+		Target target = found.get;
+		TreeEntry entry = findEntry(repo, target, path);
+		if (entry.kind != TreeEntry.Kind.file)
+			throw new HTTPServerException(HTTPStatus.notFound);
+
+		string title = text(repo.name, "/", path, " blame");
+		Html html = startPage(viewer, limits, repo, Tab.files, target.name);
+		html.put(`<div class="panel"><div class="panel-title"><h1>Blame of `);
+		putBreadcrumbs(html, repo, target, path);
+		html.putf!`</h1><a class="button" href="%s">File</a><a class="button" href="%s">History</a>`(
+			fileUrl(repo, "files", target.name, path), fileUrl(repo, "changelog", target.name, path));
+		putSwitcher(html, pageUrl(repo, "blame"), repo.refs(), target.name, path);
+		html.put(`</div>`);
+		string content = entry.size > VIEW_LIMIT ? null : repo.blob(entry.id);
+		if (entry.size > VIEW_LIMIT || isBinary(content))
+		{
+			html.putf!`<p class="panel-body">%s</p></div></main>`(
+				entry.size > VIEW_LIMIT ? "This file is too big to show." : "This is a binary file.");
+			replyPage(req, viewer, title, html);
+			return;
+		}
+
+		VisitorSlot slot = viewer.account.isNull ? limits.takeBlame(req) : null;
+		GitQuery query = startBlame(repo, target.commit, path);
+		string render()
+		{
+			putBlame(html, repo, query, content);
+			html.put(`</div></main>`);
+			return html.data;
+		}
+		replyQuery(req, viewer, title, query, slot, &render);
+	}
+
+	/// Send the page that render gives once query is over. Releases slot after, unless it is null.
+	void replyQuery(ref HTTPRequest req, ref const Viewer viewer, string title, GitQuery query,
+		VisitorSlot slot, string delegate() render)
+	{
+		void done()
+		{
+			if (slot)
+				slot.release();
+			query.stop();
+		}
+		string content()
+		{
+			return query.advance() ? render() : null;
+		}
+		replyPageLater(req, viewer, title, &content, &done);
 	}
 
 	/// Reply with the bytes of the file at the "path" argument.
@@ -804,26 +868,16 @@ private:
 			return;
 		}
 
-		VisitorSlot slot;
-		if (viewer.account.isNull)
-			slot = limits.takeSearch(req);
+		VisitorSlot slot = viewer.account.isNull ? limits.takeSearch(req) : null;
 		// One more to know if there are others
-		Search search = new Search(repo.name, () => repo.grep(target.commit, wanted.get, matchCase, path, count + 1));
-		void done()
+		GitQuery search = startSearch(repo, target.commit, wanted.get, matchCase, path, count + 1);
+		string render()
 		{
-			if (slot)
-				slot.release();
-			search.stop();
-		}
-		string content()
-		{
-			if (search.advance() == false)
-				return null;
 			putFindings(html, repo, target, search, wanted.get, matchCase, count);
 			html.put(`</main>`);
 			return html.data;
 		}
-		replyPageLater(req, viewer, title, &content, &done);
+		replyQuery(req, viewer, title, search, slot, &render);
 	}
 
 	/// Reply with all branches and tags.

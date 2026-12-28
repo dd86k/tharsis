@@ -381,6 +381,20 @@ mark { color: inherit; background: #ffe28a; }
 }
 .code .line button:hover { color: var(--green); font-weight: bold; text-decoration: underline; }
 
+/* Two lines of text at most, as tall as the code next to them */
+.blame tbody + tbody tr:first-child td { border-top: 1px solid #ddd; }
+.blame .origin {
+  width: 320px;
+  min-width: 320px;
+  max-width: 320px;
+  vertical-align: top;
+  white-space: nowrap;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+.blame .origin div { overflow: hidden; text-overflow: ellipsis; }
+.blame .origin div:first-child { display: flex; gap: 8px; }
+.blame .author { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+
 /* Comments on lines, kept in view when long lines make the table scroll */
 .code .remarks td {
   padding: 0;

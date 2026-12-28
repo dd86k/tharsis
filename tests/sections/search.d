@@ -3,7 +3,7 @@ module sections.search;
 
 import core.thread : Thread;
 import core.time : MonoTime, msecs, seconds;
-import std.algorithm.searching : canFind, count;
+import std.algorithm.searching : any, canFind, count;
 import std.array : replicate;
 import std.file : exists, mkdir, write;
 import std.format : format;
@@ -169,9 +169,11 @@ version (Posix) private void checkSlow()
 
 	string[] visitor = ["-H", "X-Real-IP: 192.0.2.1"];
 	Program[] running;
-	foreach (size_t i; 0 .. 2)
+	foreach (size_t i; 0 .. 3)
 		running ~= start(curl(VISITOR) ~ visitor ~ ["-o", NULL_FILE, slow]);
-	check("third of a visitor", eventually(() => status(VISITOR, visitor ~ fast) == "429"), "it can start");
+	// Asking for another before could take the place of one
+	check("one is refused", eventually(() => running.any!(program => tryWait(program.pid).terminated)), "all run");
+	same("another of a visitor", status(VISITOR, visitor ~ fast), "429");
 	has("why", page(VISITOR, visitor ~ fast), "Visitors can run 2 searches at once, and this address already does.");
 	same("form", status(VISITOR, visitor ~ search), "200");
 	has("someone else", page(VISITOR, "-H", "X-Real-IP: 192.0.2.2", fast), "Showing ");

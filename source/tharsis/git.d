@@ -317,6 +317,26 @@ struct FileMatches
 	Match[] lines;
 }
 
+/// Lines of a file in a row that come from the same commit.
+struct Blame
+{
+	/// First line, from 1.
+	size_t line;
+	size_t count;
+	ObjectId commit;
+	string author;
+	/// Author date.
+	SysTime time;
+	/// First line of the message.
+	string subject;
+	/// Path of the file in that commit.
+	TreePath path;
+	/// Parent that already had the file, or null if there is none.
+	Nullable!ObjectId before;
+	/// Path of the file in that parent.
+	TreePath beforePath;
+}
+
 /// Changed line counts for a file.
 struct FileStat
 {
@@ -777,6 +797,14 @@ struct Repository
 		if (path.isRoot == false)
 			args ~= path.toString();
 		return start(command(args), inputOf(null), environment());
+	}
+
+	/// Start looking for the commits that the lines of a file come from, for parseBlame. Follows renames.
+	ProcessStream blame(ObjectId commit, TreePath path) const
+	{
+		// NOTE: An empty --ignore-revs-file= does not undo the one of the configuration
+		return start(command(["blame", "--incremental", "--encoding=UTF-8", "--no-textconv", "--no-ignore-revs-file",
+			commit.toString(), "--", path.toString()]), inputOf(null), environment());
 	}
 
 	/// Line counts for files changed in span.
@@ -1254,6 +1282,107 @@ unittest
 		assert(parseMatches(output ~ partial) == all, partial);
 }
 
+/// Lines from what Repository.blame gives, in their order. The end can be cut short.
+Blame[] parseBlame(string text)
+{
+	import std.algorithm.sorting : sort;
+
+	Blame[] found;
+	// Git only describes each commit once
+	Blame[string] known;
+	while (text.length)
+	{
+		// "commit line-in-commit line count", then "key value" lines up to the file name
+		string line = cut(text, '\n');
+		if (text is null)
+			break;
+		string id = cut(line, ' ');
+		cut(line, ' ');
+		Blame blame = known.get(id, Blame.init);
+		blame.commit = ObjectId.parse(id);
+		blame.line = cut(line, ' ').to!size_t;
+		blame.count = line.to!size_t;
+		blame.before.nullify();
+		bool whole;
+		while (whole == false && text.length)
+		{
+			line = cut(text, '\n');
+			if (text is null)
+				break;
+			switch (cut(line, ' '))
+			{
+			case "author":
+				blame.author = line;
+				break;
+			case "author-time":
+				blame.time = parseTime(line);
+				break;
+			case "summary":
+				blame.subject = line;
+				break;
+			case "previous":
+				ObjectId before = ObjectId.parse(cut(line, ' '));
+				Nullable!TreePath path = TreePath.parse(unquote(line));
+				// Git can have paths that no page takes
+				if (path.isNull)
+					break;
+				blame.before = before;
+				blame.beforePath = path.get;
+				break;
+			case "filename":
+				blame.path = TreePath.parse(unquote(line)).get(TreePath());
+				whole = true;
+				break;
+			default:
+			}
+		}
+		if (whole == false)
+			break;
+		known[id] = blame;
+		found ~= blame;
+	}
+	found.sort!((ref const Blame a, ref const Blame b) => a.line < b.line);
+
+	Blame[] joined;
+	foreach (ref Blame blame; found)
+	{
+		if (joined.length)
+		{
+			Blame *last = &joined[$ - 1];
+			if (last.commit == blame.commit && last.path == blame.path && last.line + last.count == blame.line)
+			{
+				last.count += blame.count;
+				continue;
+			}
+		}
+		joined ~= blame;
+	}
+	return joined;
+}
+unittest
+{
+	enum A = "0123456789012345678901234567890123456789";
+	enum B = "abcdefabcdefabcdefabcdefabcdefabcdefabcd";
+	assert(parseBlame(null) is null);
+	string output = A ~ " 7 3 1\nauthor A b\nauthor-time 60\nsummary Two  words\nprevious " ~ B ~ " old name\n"~
+		"filename new\n" ~
+		B ~ " 1 1 1\nauthor filename x\nauthor-time 0\nsummary \nboundary\nfilename \"a\\tb\"\n" ~
+		A ~ " 6 2 1\nprevious " ~ B ~ " old name\nfilename new\n" ~
+		B ~ " 9 9 2\nfilename \"a\\tb\"\n";
+	Blame[] all = parseBlame(output);
+	assert(all.length == 3);
+	assert(all[0].line == 1 && all[0].author == "filename x" && all[0].subject.length == 0);
+	assert(all[0].path.toString() == "a\tb" && all[0].before.isNull);
+	assert(all[1].line == 2 && all[1].count == 2 && all[1].commit.toString() == A);
+	assert(all[1].author == "A b" && all[1].time.toUnixTime == 60 && all[1].subject == "Two  words");
+	assert(all[1].before.get.toString() == B && all[1].beforePath.toString() == "old name");
+	assert(all[2].line == 9 && all[2].count == 2 && all[2].author == "filename x");
+	// Cut short anywhere
+	foreach (size_t end; 0 .. output.length)
+		assert(parseBlame(output[0 .. end]).length <= 3);
+	assert(parseBlame(output[0 .. $ - 1]).length == 2);
+}
+
 private:
 
 /// File to read data from as the input of a process. The process can answer before it
@@ -1554,32 +1683,39 @@ DiffFile[] parsePatch(string text)
 	return files;
 }
 
-/// Path from a patch line without its "a/" or "b/". Git quotes odd ones like in C.
-string parsePatchPath(string text)
+/// Path as git shows it, which quotes odd ones like in C.
+string unquote(string text)
 {
 	enum ESCAPES = `abtnvfr"\`;
 	enum ESCAPED = "\a\b\t\n\v\f\r\"\\";
-	string path;
 	if (text.startsWith(`"`) == false)
-		path = cut(text, '\t'); // Ends names having spaces
-	else
-		for (size_t i = 1; i < text.length && text[i] != '"'; i++)
+		return text;
+	string path;
+	for (size_t i = 1; i < text.length && text[i] != '"'; i++)
+	{
+		if (text[i] != '\\' || i + 1 == text.length)
 		{
-			if (text[i] != '\\' || i + 1 == text.length)
-			{
-				path ~= text[i];
-				continue;
-			}
-			i++;
-			ptrdiff_t escape = ESCAPES.indexOf(text[i]);
-			if (escape >= 0)
-				path ~= ESCAPED[escape];
-			else if (i + 3 <= text.length)
-			{
-				path ~= cast(char)text[i .. i + 3].to!ubyte(8);
-				i += 2;
-			}
+			path ~= text[i];
+			continue;
 		}
+		i++;
+		ptrdiff_t escape = ESCAPES.indexOf(text[i]);
+		if (escape >= 0)
+			path ~= ESCAPED[escape];
+		else if (i + 3 <= text.length)
+		{
+			path ~= cast(char)text[i .. i + 3].to!ubyte(8);
+			i += 2;
+		}
+	}
+	return path;
+}
+
+/// Path from a patch line without its "a/" or "b/".
+string parsePatchPath(string text)
+{
+	// A tab ends names having spaces
+	string path = text.startsWith(`"`) ? unquote(text) : cut(text, '\t');
 	return path.length >= 2 ? path[2 .. $] : path;
 }
 unittest

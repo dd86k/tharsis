@@ -19,6 +19,8 @@ enum uint VISITOR_RATE = 120;
 private enum size_t CLONES_MAX = 8;
 /// Searches each visitor can have running.
 private enum size_t SEARCHES_MAX = 2;
+/// Files each visitor can have being blamed.
+private enum size_t BLAMES_MAX = 2;
 
 /// Who can search code.
 enum SearchAccess
@@ -108,9 +110,12 @@ final class VisitorLimits
 	/// Start a search for a visitor. Throws VisitorLimited if they have too many.
 	VisitorSlot takeSearch(ref HTTPRequest req) { return take(req, Work.search); }
 
+	/// Start a blame for a visitor. Throws VisitorLimited if they have too many.
+	VisitorSlot takeBlame(ref HTTPRequest req) { return take(req, Work.blame); }
+
 private:
 	/// What goes on after a request came in.
-	enum Work { clone, search }
+	enum Work { clone, search, blame }
 
 	/// What a visitor used up.
 	static struct Usage
@@ -147,7 +152,9 @@ private:
 		string visitor = visitorOf(req);
 		if (visitor)
 		{
-			size_t most = work == Work.clone ? CLONES_MAX : SEARCHES_MAX;
+			static immutable size_t[Work.max + 1] MOST = [CLONES_MAX, SEARCHES_MAX, BLAMES_MAX];
+			static immutable string[Work.max + 1] NAMES = [" clones", " searches", " blames"];
+			size_t most = MOST[work];
 			bool full;
 			synchronized (this)
 			{
@@ -156,7 +163,7 @@ private:
 					running[work][visitor]++;
 			}
 			if (full)
-				refuse(req, 10, text("Visitors can run ", most, work == Work.clone ? " clones" : " searches",
+				refuse(req, 10, text("Visitors can run ", most, NAMES[work],
 					" at once, and this address already does. Try again when one is done."));
 		}
 		return new VisitorSlot(this, visitor, work);
@@ -224,7 +231,7 @@ private:
 	}
 }
 
-/// Clone or search of a visitor, until released.
+/// Clone, search, or blame of a visitor, until released.
 final class VisitorSlot
 {
 	private VisitorLimits limits;

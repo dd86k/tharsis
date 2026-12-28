@@ -1,208 +1,32 @@
 /// Search through the files of a repository.
 module tharsis.search;
 
-import core.atomic : atomicOp;
-import core.time : MonoTime, seconds;
-import std.array : Appender;
 import std.typecons : Nullable;
-import ddhttpd : STREAM_WAIT;
-import ddlogger;
 import tharsis.git;
 import tharsis.html : Html;
 import tharsis.parts : fileUrl, plural, Target;
-import tharsis.stream : ProcessStream;
+import tharsis.query : Ending, GitQuery, QUERY_SECONDS, Turns;
 
 /// Lines shown of each file, unless looking in only one.
 enum size_t FILE_LINES = 10;
 /// Lines shown in total.
 enum size_t PAGE_LINES = 500;
 
-/// Most searches running at once. More wait for their turn.
-private enum SEARCHES_MAX = 4;
-/// Longest a search can wait for its turn, and then run.
-private enum SECONDS_MAX = 10;
 /// Most output to take from git, which is held in memory.
 private enum size_t OUTPUT_MAX = 1024 * 1024;
-/// Searches running.
-private shared int searches;
+/// Searches running at once. More wait for their turn.
+private shared Turns turns = Turns(4);
 
-/// How a search ended.
-enum Ending
+/// Look for wanted in the files at path, giving up to count lines of each.
+GitQuery startSearch(Repository repo, ObjectId commit, SearchText wanted, bool matchCase, TreePath path, size_t count)
 {
-	complete,
-	/// There was too much to find.
-	full,
-	/// Out of time.
-	late,
-	/// Never had its turn.
-	busy,
-	failed,
-}
-
-/// Search that runs while the server does other things.
-final class Search
-{
-	/// Search the repository called name, with the process from start once it has its turn.
-	this(string name, ProcessStream delegate() start)
-	{
-		this.name = name;
-		this.start = start;
-		buffer = new ubyte[](64 * 1024);
-		limit = MonoTime.currTime + SECONDS_MAX.seconds;
-	}
-
-	/// Take what was found since the last call, without waiting. True once the search is over.
-	bool advance()
-	{
-		if (over)
-			return true;
-		try
-			step();
-		catch (Exception ex)
-		{
-			logError("Cannot search %s: %s", name, ex.msg);
-			end(Ending.failed);
-		}
-		return over;
-	}
-
-	/// End it early, unless it is over.
-	void stop()
-	{
-		if (over == false)
-			end(Ending.failed);
-	}
-
-	/// How it ended.
-	Ending ending() const { return how; }
-
-	/// What git found, for parseMatches. The last line can be cut short unless complete.
-	string output() const { return found.data; }
-
-private:
-	string name;
-	ProcessStream delegate() start;
-	/// Null until its turn
-	ProcessStream stream;
-	ubyte[] buffer;
-	Appender!string found;
-	/// When to give up
-	MonoTime limit;
-	/// True while it counts as running
-	bool counted;
-	bool over;
-	Ending how;
-
-	/// Do what can be done without waiting.
-	void step()
-	{
-		if (stream is null)
-		{
-			if (atomicOp!"+="(searches, 1) > SEARCHES_MAX)
-			{
-				atomicOp!"-="(searches, 1);
-				if (MonoTime.currTime >= limit)
-					end(Ending.busy);
-				return;
-			}
-			counted = true;
-			stream = start();
-			limit = MonoTime.currTime + SECONDS_MAX.seconds;
-		}
-		while (found.data.length < OUTPUT_MAX)
-		{
-			ptrdiff_t count = stream.read(buffer);
-			if (count == STREAM_WAIT)
-			{
-				if (MonoTime.currTime >= limit)
-					end(Ending.late);
-				return;
-			}
-			if (count < 0)
-				throw new GitException("Lost the output of git grep");
-			if (count == 0)
-			{
-				int status = end(Ending.complete);
-				if (status != 0 && status != 1) // 1 when there is nothing
-					throw new GitException("git grep failed");
-				return;
-			}
-			found.put(cast(const(char)[])buffer[0 .. count]);
-		}
-		end(Ending.full);
-	}
-
-	/// Let go of everything. Status of the process, or 0 without one.
-	int end(Ending ending)
-	{
-		how = ending;
-		over = true;
-		scope(exit)
-			if (counted)
-			{
-				counted = false;
-				atomicOp!"-="(searches, 1);
-			}
-		if (stream is null)
-			return 0;
-		ProcessStream ended = stream;
-		stream = null;
-		return ended.stop();
-	}
-}
-version (Posix) unittest
-{
-	import core.atomic : atomicLoad;
-	import core.thread : Thread;
-	import core.time : msecs;
-	import std.stdio : File;
-
-	Search run(string script)
-	{
-		return new Search("test", () => new ProcessStream(["sh", "-c", script], File("/dev/null")));
-	}
-	Search finish(Search search)
-	{
-		while (search.advance() == false)
-			Thread.sleep(1.msecs);
-		return search;
-	}
-	Search search = finish(run("echo one; sleep 0.05; echo two"));
-	assert(search.ending == Ending.complete && search.output == "one\ntwo\n");
-	search = finish(run("exit 1"));
-	assert(search.ending == Ending.complete && search.output is null);
-	assert(finish(run("yes")).ending == Ending.full);
-	assert(finish(run("exit 128")).ending == Ending.failed);
-
-	// Would take a minute if any of them was left to finish
-	Search[] all;
-	foreach (size_t i; 0 .. SEARCHES_MAX)
-	{
-		all ~= run("exec sleep 60");
-		assert(all[$ - 1].advance() == false);
-	}
-	assert(atomicLoad(searches) == SEARCHES_MAX);
-	search = run("echo late");
-	assert(search.advance() == false && search.stream is null);
-	all[0].limit = MonoTime.currTime;
-	assert(all[0].advance() && all[0].ending == Ending.late);
-	assert(finish(search).output == "late\n");
-	all[0] = run("exec sleep 60");
-	assert(all[0].advance() == false);
-	search = run("echo never");
-	search.limit = MonoTime.currTime;
-	assert(search.advance() && search.ending == Ending.busy);
-	foreach (Search left; all ~ search)
-	{
-		left.stop();
-		left.stop();
-	}
-	assert(atomicLoad(searches) == 0);
+	return new GitQuery(&turns, "git grep in " ~ repo.name, OUTPUT_MAX,
+		() => repo.grep(commit, wanted, matchCase, path, count));
 }
 
 /// Write what a search for wanted found. Each file has up to count lines, and one more
 /// if there are others.
-void putFindings(ref Html html, ref const Repository repo, Target target, const Search search,
+void putFindings(ref Html html, ref const Repository repo, Target target, const GitQuery search,
 	SearchText wanted, bool matchCase, size_t count)
 {
 	import std.algorithm.comparison : min;
@@ -250,7 +74,7 @@ void putFindings(ref Html html, ref const Repository repo, Target target, const 
 			html.put(`<p class="notice">There is more than fits here. Try a longer text, or a single folder.</p>`);
 		break;
 	case Ending.late:
-		html.putf!`<p class="notice">Stopped after %d seconds, so not all files were searched.</p>`(SECONDS_MAX);
+		html.putf!`<p class="notice">Stopped after %d seconds, so not all files were searched.</p>`(QUERY_SECONDS);
 		break;
 	case Ending.busy:
 		html.put(`<p class="notice error" role="alert">Too many searches are running. Try again in a moment.</p>`);
@@ -269,15 +93,17 @@ void putFindings(ref Html html, ref const Repository repo, Target target, const 
 version (Posix) unittest
 {
 	import core.thread : Thread;
-	import core.time : msecs;
+	import core.time : MonoTime, msecs;
 	import std.algorithm.searching : canFind, count;
 	import std.stdio : File;
+	import tharsis.stream : ProcessStream;
 
 	/// Page for what a script finds, given up on once it wrote something if late.
 	string put(string script, bool late = false)
 	{
 		Repository repo = Repository("a", null);
-		Search search = new Search("a", () => new ProcessStream(["sh", "-c", script], File("/dev/null")));
+		GitQuery search = new GitQuery(&turns, "test", OUTPUT_MAX,
+			() => new ProcessStream(["sh", "-c", script], File("/dev/null")));
 		while (search.advance() == false)
 		{
 			if (late && search.output.length)
