@@ -20,7 +20,7 @@ private enum PACKS_MAX = 32;
 /// Packs being sent or received.
 private shared int packs;
 
-/// Name and password sent by git.
+/// Name and password sent by git. The password can be an access token.
 struct Login
 {
 	string name;
@@ -57,7 +57,7 @@ unittest
 void replyChallenge(ref HTTPRequest req)
 {
 	req.addHeader("WWW-Authenticate", `Basic realm="Tharsis", charset="UTF-8"`);
-	req.reply(HTTPStatus.unauthorized, HTTPReply.staticBuffer("Log in with your Tharsis account.\n"),
+	req.reply(HTTPStatus.unauthorized, HTTPReply.staticBuffer("Log in with your name, and an access token or your password.\n"),
 		"text/plain; charset=utf-8");
 }
 

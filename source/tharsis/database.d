@@ -194,6 +194,18 @@ private:
 		);
 		CREATE INDEX issue_events_by_issue ON issue_events (issue);
 		CREATE INDEX issue_events_by_author ON issue_events (author);`,
+		// Without a time in expires, they never do
+		`CREATE TABLE access_tokens (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			account INTEGER NOT NULL REFERENCES accounts ON DELETE CASCADE,
+			secret TEXT NOT NULL UNIQUE,
+			name TEXT NOT NULL,
+			can_write INTEGER NOT NULL,
+			created INTEGER NOT NULL,
+			expires INTEGER,
+			last_used INTEGER
+		);
+		CREATE INDEX access_tokens_by_account ON access_tokens (account);`,
 	];
 
 	/// Bring the database at path to the current schema.
@@ -260,7 +272,7 @@ unittest
 	// From the first schema
 	Database old = Database(path);
 	old.run("DROP TABLE branch_rules; DROP TABLE release_files; DROP TABLE releases; "~
-		"DROP TABLE issue_events; DROP TABLE issues; ALTER TABLE repositories DROP COLUMN last_release; "~
+		"DROP TABLE access_tokens; DROP TABLE issue_events; DROP TABLE issues; ALTER TABLE repositories DROP COLUMN last_release; "~
 		"ALTER TABLE repositories DROP COLUMN last_issue; ALTER TABLE repositories DROP COLUMN has_issues; "~
 		"INSERT INTO repositories (name, origin) VALUES ('fork', 1); PRAGMA user_version = 6");
 	old.close();

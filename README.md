@@ -50,8 +50,13 @@ Whoever can push can make a release out of a tag, and upload files to it. Those 
 1 GiB at once, see `--max-upload`.
 
 Changelogs, also of a single branch, folder, or file, and tags have Atom feeds to follow in a
-feed reader. For private repositories, the reader has to send your name and password, using
-HTTP Basic authentication.
+feed reader. For private repositories, the reader has to send your name and an access token,
+using HTTP Basic authentication.
+
+Access tokens are for Git over HTTPS and feed readers, so that scripts and credential helpers
+do not need your password. Create them in your account, then use one wherever Git asks for a
+password. They only read unless you let them push, expire after 90 days unless you choose
+otherwise, and cannot log in to the pages. Changing your password does not remove them.
 
 See `--help` for all options.
 

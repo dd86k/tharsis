@@ -1,4 +1,4 @@
-/// Accounts, their sessions and SSH keys, and what they can do with each repository.
+/// Accounts, their sessions, SSH keys, and access tokens, and what they can do with each repository.
 module tharsis.accounts;
 
 import core.time : minutes, MonoTime;
@@ -8,7 +8,8 @@ import std.digest : LetterCase, toHexString;
 import std.digest.sha : sha256Of;
 import std.typecons : Nullable, nullable;
 import d2sqlite3;
-import tharsis.database : Storage;
+import tharsis.access_token : AccessToken, daysOf, TokenLife, TokenName;
+import tharsis.database : Storage, toTime;
 import tharsis.password;
 import tharsis.ssh_key : SshKey;
 
@@ -65,6 +66,27 @@ struct StoredKey
 	SysTime created;
 }
 
+/// Access token of an account, without its secret.
+struct StoredToken
+{
+	/// Never used again for another token.
+	long id;
+	string name;
+	/// Most it can do with any repository.
+	Access most;
+	SysTime created;
+	/// Null if it never does.
+	Nullable!SysTime expires;
+	/// Null if it never was. Only right to the day.
+	Nullable!SysTime used;
+
+	/// True if it stopped working.
+	bool expired() const
+	{
+		return expires.isNull == false && expires.get <= Clock.currTime;
+	}
+}
+
 /// Thrown when logging in has to wait.
 class TooManyAttempts : Exception
 {
@@ -75,8 +97,10 @@ class TooManyAttempts : Exception
 	}
 }
 
+/// Seconds in a day.
+private enum long DAY_SECONDS = 86_400;
 /// How long a session lasts.
-enum long SESSION_SECONDS = 30 * 86_400;
+enum long SESSION_SECONDS = 30 * DAY_SECONDS;
 
 /// Accounts in a SQLite database. Safe to use from several threads.
 final class AccountStore
@@ -149,7 +173,7 @@ final class AccountStore
 		}
 	}
 
-	/// Delete an account, along with its sessions and keys, its access, and that of others to
+	/// Delete an account, along with its sessions, keys, and tokens, its access, and that of others to
 	/// its repositories.
 	void remove(long id)
 	{
@@ -299,6 +323,78 @@ final class AccountStore
 		{
 			Account[] found = select("WHERE active AND id = (SELECT account FROM ssh_keys WHERE id = ?)", key);
 			return found.length ? nullable(found[0]) : Nullable!Account();
+		}
+	}
+
+	/// Create an access token for an account, which can do up to most. Only its digest is kept.
+	AccessToken addToken(long id, TokenName name, Access most, TokenLife life)
+	{
+		AccessToken created = AccessToken.create();
+		long now = Clock.currTime.toUnixTime;
+		Nullable!long expires;
+		if (life != TokenLife.forever)
+			expires = now + daysOf(life) * DAY_SECONDS;
+		synchronized (storage)
+			database.execute("INSERT INTO access_tokens (account, secret, name, can_write, created, expires) "~
+				"VALUES (?, ?, ?, ?, ?, ?)", id, digest(created.toString()), name.toString(),
+				most == Access.write, now, expires);
+		return created;
+	}
+
+	/// Remove an access token of an account. False if it has no such one.
+	bool removeToken(long id, long token)
+	{
+		synchronized (storage)
+		{
+			database.execute("DELETE FROM access_tokens WHERE id = ? AND account = ?", token, id);
+			return database.changes != 0;
+		}
+	}
+
+	/// Access tokens of an account, oldest first, with those that expired.
+	StoredToken[] tokens(long id)
+	{
+		Nullable!SysTime optional(Nullable!long seconds)
+		{
+			return seconds.isNull ? Nullable!SysTime() : nullable(toTime(seconds.get));
+		}
+		StoredToken[] tokens;
+		synchronized (storage)
+			foreach (Row row; database.execute("SELECT id, name, can_write, created, expires, last_used "~
+				"FROM access_tokens WHERE account = ? ORDER BY id", id))
+				tokens ~= StoredToken(row.peek!long(0), row.peek!string(1),
+					row.peek!bool(2) ? Access.write : Access.read, toTime(row.peek!long(3)),
+					optional(row.peek!(Nullable!long)(4)), optional(row.peek!(Nullable!long)(5)));
+		return tokens;
+	}
+
+	/// Account with this name and access token, or null if they are wrong. Also gets the
+	/// most that the token can do with any repository.
+	Nullable!Account authenticate(string name, AccessToken token, out Access most)
+	{
+		long now = Clock.currTime.toUnixTime;
+		synchronized (storage)
+		{
+			long id, owner;
+			Nullable!long used;
+			foreach (Row row; database.execute("SELECT id, account, can_write, last_used FROM access_tokens "~
+				"WHERE secret = ? AND (expires IS NULL OR expires > ?)", digest(token.toString()), now))
+			{
+				id = row.peek!long(0);
+				owner = row.peek!long(1);
+				most = row.peek!bool(2) ? Access.write : Access.read;
+				used = row.peek!(Nullable!long)(3);
+			}
+			Account[] found = select("WHERE active AND id = ? AND name = ?", owner, name);
+			if (found.length == 0)
+			{
+				most = Access.none;
+				return Nullable!Account();
+			}
+			// Git asks several times for each command, so do not write on all of them
+			if (used.isNull || used.get / DAY_SECONDS != now / DAY_SECONDS)
+				database.execute("UPDATE access_tokens SET last_used = ? WHERE id = ?", now, id);
+			return nullable(found[0]);
 		}
 	}
 
@@ -620,6 +716,35 @@ unittest
 	assert(store.findKey(key).isNull && store.keyOwner(keyId).isNull);
 	assert(store.addKey(alice.id, key) && store.findKey(key).get > keyId);
 
+	// Access tokens
+	Access most;
+	AccessToken token = store.addToken(alice.id, TokenName.parse("CI").get, Access.write, TokenLife.month);
+	assert(store.tokens(alice.id)[0].used.isNull && store.tokens(bob.id).length == 0);
+	assert(store.authenticate("bob", token, most).isNull && most == Access.none);
+	assert(store.authenticate("alice", AccessToken.create(), most).isNull && most == Access.none);
+	assert(store.tokens(alice.id)[0].used.isNull);
+	assert(store.authenticate("ALICE", token, most).get.id == alice.id && most == Access.write);
+	StoredToken stored = store.tokens(alice.id)[0];
+	assert(stored.name == "CI" && stored.most == Access.write && stored.used.isNull == false);
+	assert((stored.expires.get - stored.created).total!"days" == 30 && stored.expired == false);
+	store.setPassword(alice.id, password);
+	assert(store.authenticate("alice", token.toString()).isNull);
+	assert(store.authenticate("alice", token, most).isNull == false);
+	store.update(alice.id, false, false);
+	assert(store.authenticate("alice", token, most).isNull);
+	store.update(alice.id, false, true);
+	storage.database.run("UPDATE access_tokens SET last_used = 1");
+	assert(store.authenticate("alice", token, most).isNull == false);
+	assert(store.tokens(alice.id)[0].used.get > toTime(1));
+	storage.database.run("UPDATE access_tokens SET expires = created");
+	assert(store.authenticate("alice", token, most).isNull && store.tokens(alice.id)[0].expired);
+	assert(store.removeToken(bob.id, stored.id) == false && store.removeToken(alice.id, stored.id));
+	assert(store.tokens(alice.id).length == 0);
+	token = store.addToken(alice.id, TokenName.parse("Reader").get, Access.read, TokenLife.forever);
+	assert(store.authenticate("alice", token, most).isNull == false && most == Access.read);
+	stored = store.tokens(alice.id)[0];
+	assert(stored.expires.isNull && stored.expired == false);
+
 	store.setAccess("bob/repo", false, [alice.id: Access.read]);
 	store.setAccess("Alice/repo", true, [bob.id: Access.write]);
 	store.setAccess("Alice2/repo", true, [bob.id: Access.write]);
@@ -659,6 +784,7 @@ unittest
 
 	store.remove(alice.id);
 	assert(store.findKey(key).isNull);
+	assert(store.authenticate("alice", token, most).isNull && store.tokens(alice.id).length == 0);
 	assert(store.find(name).isNull);
 	assert(store.members("bob/repo").length == 0);
 	assert(store.members("Alice/repo").length == 0 && store.isPublic("Alice/repo") == false);

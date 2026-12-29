@@ -308,7 +308,7 @@ pre.panel-body { background: none; border: 0; border-radius: 0; }
 .event { margin: 0 0 20px 15px; color: #707070; }
 details > summary { cursor: pointer; }
 
-.notice { padding: 12px 15px; background: #fcf8e3; border: 1px solid #faebcc; border-radius: 4px; }
+.notice { overflow-wrap: anywhere; padding: 12px 15px; background: #fcf8e3; border: 1px solid #faebcc; border-radius: 4px; }
 .notice.error { background: #f2dede; border-color: #ebccd1; color: #a94442; }
 .panel > .notice { margin: 12px 15px 0; }
 .muted { color: #707070; }

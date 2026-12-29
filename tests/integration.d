@@ -50,6 +50,7 @@ import sections.search : testSearch;
 import sections.searchaccess : testSearchAccess;
 import sections.settings : testSettings;
 import sections.ssh : testSsh;
+import sections.tokens : testTokens;
 import sections.transport : testTransport;
 
 /// All sections by name.
@@ -90,6 +91,7 @@ shared static this()
 		"search-access":   &testSearchAccess,
 		"settings":        &testSettings,
 		"ssh":             &testSsh,
+		"tokens":          &testTokens,
 		"transport":       &testTransport,
 	];
 }

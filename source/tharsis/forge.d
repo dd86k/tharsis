@@ -7,6 +7,7 @@ import std.traits : EnumMembers;
 import std.typecons : Nullable;
 import ddhttpd;
 import ddlogger;
+import tharsis.access_token : AccessToken;
 import tharsis.accounts : Access, Account, AccountName, AccountStore;
 import tharsis.archive : parseFormat, replyArchive;
 import tharsis.blame : putBlame, startBlame;
@@ -1473,15 +1474,21 @@ private:
 		return requireManager(req, repo);
 	}
 
-	/// Get who asks by the login sent along, or a visitor if there is none. False if it is wrong.
-	bool identifyLogin(ref HTTPRequest req, out Viewer viewer)
+	/// Get who asks by the login sent along, or a visitor if there is none, and the most that
+	/// this login can do with any repository. False if it is wrong.
+	bool identifyLogin(ref HTTPRequest req, out Viewer viewer, out Access most)
 	{
 		viewer = Viewer(accounts !is null);
+		most = Access.write;
 		string credentials = req.header("Authorization");
 		if (accounts is null || credentials is null)
 			return true;
 		Login login = parseLogin(credentials);
-		viewer.account = accounts.authenticate(login.name, login.password);
+		Nullable!AccessToken token = AccessToken.parse(login.password);
+		if (token.isNull)
+			viewer.account = accounts.authenticate(login.name, login.password);
+		else
+			viewer.account = accounts.authenticate(login.name, token.get, most);
 		return viewer.account.isNull == false;
 	}
 
@@ -1490,7 +1497,8 @@ private:
 	bool findForReader(ref HTTPRequest req, out Repository repo)
 	{
 		Viewer viewer = identify(req, accounts);
-		if (viewer.account.isNull && identifyLogin(req, viewer) == false)
+		Access most;
+		if (viewer.account.isNull && identifyLogin(req, viewer, most) == false)
 		{
 			replyChallenge(req);
 			return false;
@@ -1513,7 +1521,8 @@ private:
 	bool findForGit(ref HTTPRequest req, Service service, out Repository repo, out string user)
 	{
 		Viewer viewer;
-		if (identifyLogin(req, viewer) == false)
+		Access most;
+		if (identifyLogin(req, viewer, most) == false)
 		{
 			replyChallenge(req);
 			return false;
@@ -1536,6 +1545,8 @@ private:
 			replyChallenge(req);
 		else if (accounts.access(viewer.account, repo.name) < Access.write)
 			replyRefusal(req, "You can read this repository, but not push to it.");
+		else if (most < Access.write)
+			replyRefusal(req, "This access token can only read. Pushing needs one that can push.");
 		else
 			return true;
 		return false;

@@ -1,11 +1,13 @@
 /// Pages to log in and manage accounts.
 module tharsis.account_pages;
 
-import std.conv : ConvException, to;
+import std.conv : ConvException, text, to;
 import std.datetime.systime : SysTime;
+import std.traits : EnumMembers;
 import std.typecons : Nullable;
 import ddhttpd;
 import ddlogger;
+import tharsis.access_token : AccessToken, daysOf, TokenLife, TokenName;
 import tharsis.accounts;
 import tharsis.html : encodeUrl, Html;
 import tharsis.locks : Hold, RepositoryLocks, Use;
@@ -13,6 +15,29 @@ import tharsis.password : Password;
 import tharsis.ssh_key : SshKey;
 import tharsis.store : RepositoryStore;
 import tharsis.web;
+
+/// What the page of the own account is filled with.
+private struct AccountForms
+{
+	/// What is wrong with the new password.
+	string error;
+	/// Shown when the password was changed.
+	string message;
+	/// SSH key to add.
+	string key;
+	/// What is wrong with it.
+	string keyError;
+	/// Name of the token to create.
+	string tokenName;
+	/// True if that token can push.
+	bool tokenPush;
+	/// How long that token works.
+	TokenLife tokenLife = TokenLife.quarter;
+	/// What is wrong with it.
+	string tokenError;
+	/// Token that was just created, shown only this once.
+	string token;
+}
 
 /// Serves the pages for the accounts of a store.
 final class AccountPages
@@ -42,6 +67,8 @@ final class AccountPages
 		form("/logout", &logout);
 		page("/account", &replyAccount);
 		form("/account", &changePassword);
+		form("/account/tokens", &createToken);
+		form("/account/tokens/:id/delete", &removeToken);
 		if (ssh)
 		{
 			form("/account/keys", &addKey);
@@ -108,8 +135,10 @@ private:
 	void replyAccount(ref HTTPRequest req)
 	{
 		Viewer viewer = requireLogin(req, accounts);
-		putAccount(req, viewer, null, req.query("saved") ?
-			"Password changed. Other sessions were logged out." : null);
+		AccountForms forms;
+		if (req.query("saved"))
+			forms.message = "Password changed. Other sessions were logged out.";
+		putAccount(req, viewer, forms);
 	}
 
 	/// Add an SSH key to the viewer's own account, or show the form again.
@@ -117,17 +146,17 @@ private:
 	{
 		Viewer viewer = requireLogin(req, accounts);
 		Account account = viewer.account.get;
-		string line = Form.parse(req.payload).get("key");
-		Nullable!SshKey key = SshKey.parse(line);
-		string error;
+		AccountForms forms;
+		forms.key = Form.parse(req.payload).get("key");
+		Nullable!SshKey key = SshKey.parse(forms.key);
 		if (key.isNull)
-			error = "This is not a public key that works here. Paste the line of a file like id_ed25519.pub. "~
+			forms.keyError = "This is not a public key that works here. Paste the line of a file like id_ed25519.pub. "~
 				"RSA keys need at least 2048 bits.";
 		else if (accounts.addKey(account.id, key.get) == false)
-			error = "This key is already in use.";
-		if (error)
+			forms.keyError = "This key is already in use.";
+		if (forms.keyError)
 		{
-			putAccount(req, viewer, null, null, line, error);
+			putAccount(req, viewer, forms);
 			return;
 		}
 		logInfo("%s added SSH key %s", account.name, key.get.fingerprint);
@@ -139,15 +168,51 @@ private:
 	{
 		Viewer viewer = requireLogin(req, accounts);
 		Account account = viewer.account.get;
-		long id;
-		try
-			id = req.params["id"].to!long;
-		catch (ConvException)
-			throw new HTTPServerException(HTTPStatus.notFound);
+		long id = parseId(req);
 		if (accounts.removeKey(account.id, id) == false)
 			throw new HTTPServerException(HTTPStatus.notFound, "Key not found");
 		logInfo("%s removed SSH key %d", account.name, id);
 		req.redirect(HTTPStatus.seeOther, "/account#keys");
+	}
+
+	/// Create an access token for the viewer's own account and show it, or show the form again.
+	void createToken(ref HTTPRequest req)
+	{
+		Viewer viewer = requireLogin(req, accounts);
+		Account account = viewer.account.get;
+		Form form = Form.parse(req.payload);
+		TokenLife life = parseLife(form.get("life"));
+		bool push = form.ticked("push");
+		AccountForms forms;
+		Nullable!TokenName name = TokenName.parse(form.get("name"));
+		if (name.isNull)
+		{
+			forms.tokenName = form.get("name");
+			forms.tokenPush = push;
+			forms.tokenLife = life;
+			forms.tokenError = text("Tokens need a name, a single line with up to ",
+				TokenName.LENGTH_MAX, " characters.");
+		}
+		else
+		{
+			forms.token = accounts.addToken(account.id, name.get, push ? Access.write : Access.read, life).toString();
+			logInfo("%s created an access token, push %s", account.name, push);
+			// Browsers would keep it on disk otherwise
+			req.addHeader("Cache-Control", "no-store");
+		}
+		putAccount(req, viewer, forms);
+	}
+
+	/// Remove an access token of the viewer's own account.
+	void removeToken(ref HTTPRequest req)
+	{
+		Viewer viewer = requireLogin(req, accounts);
+		Account account = viewer.account.get;
+		long id = parseId(req);
+		if (accounts.removeToken(account.id, id) == false)
+			throw new HTTPServerException(HTTPStatus.notFound, "Access token not found");
+		logInfo("%s removed access token %d", account.name, id);
+		req.redirect(HTTPStatus.seeOther, "/account#tokens");
 	}
 
 	/// Change the viewer's own password.
@@ -172,7 +237,9 @@ private:
 		}
 		if (error)
 		{
-			putAccount(req, viewer, error, null);
+			AccountForms forms;
+			forms.error = error;
+			putAccount(req, viewer, forms);
 			return;
 		}
 		accounts.setPassword(account.id, password.get);
@@ -311,10 +378,8 @@ private:
 		replyPage(req, viewer, "Log in", html, error ? HTTPStatus.forbidden : HTTPStatus.ok);
 	}
 
-	/// Reply with the viewer's account and forms to change it, the one for keys filled
-	/// with what was entered.
-	void putAccount(ref HTTPRequest req, ref const Viewer viewer, string error, string message,
-		string key = null, string keyError = null)
+	/// Reply with the viewer's account and forms to change it.
+	void putAccount(ref HTTPRequest req, ref const Viewer viewer, ref const AccountForms forms)
 	{
 		Html html;
 		html.putf!(`<main class="narrow"><div class="panel"><h1 class="panel-title">%s</h1>`~
@@ -322,7 +387,7 @@ private:
 			`<dt>Repositories:</dt><dd><a href="/repos/%s">Yours</a></dd></dl></div>`~
 			`<div class="panel"><h2 class="panel-title">Change password</h2>`)(viewer.account.get.name,
 			roleName(viewer.account.get), dateText(viewer.account.get.created), viewer.account.get.name);
-		putNotices(html, error, message);
+		putNotices(html, forms.error, forms.message);
 		html.putf!(`<form class="panel-body form" method="post" action="/account">`~
 			`<input type="hidden" name="username" value="%s" autocomplete="username">`~
 			`<label>Current password`~
@@ -332,10 +397,52 @@ private:
 		html.put(`<label>New password again`~
 			`<input type="password" name="again" autocomplete="new-password" required></label>`~
 			`<button class="button">Change password</button></form></div>`);
+		putTokens(html, viewer.account.get, forms);
 		if (ssh)
-			putKeys(html, viewer.account.get, key, keyError);
+			putKeys(html, viewer.account.get, forms.key, forms.keyError);
 		html.put(`</main>`);
-		replyPage(req, viewer, "Account", html, error || keyError ? HTTPStatus.badRequest : HTTPStatus.ok);
+		replyPage(req, viewer, "Account", html,
+			forms.error || forms.keyError || forms.tokenError ? HTTPStatus.badRequest : HTTPStatus.ok);
+	}
+
+	/// Write the access tokens of an account and the form to create one.
+	void putTokens(ref Html html, Account account, ref const AccountForms forms)
+	{
+		html.put(`<div class="panel" id="tokens"><h2 class="panel-title">Access tokens</h2>`);
+		if (forms.token)
+			html.putf!(`<p class="notice" role="status">Copy your new token now, it is not shown again:<br>`~
+				`<code class="copy">%s</code></p>`)(forms.token);
+		StoredToken[] tokens = accounts.tokens(account.id);
+		if (tokens.length)
+		{
+			html.put(`<div class="scroll"><table class="list"><thead><tr><th>Token</th><th>Last used</th>`~
+				`<th>Expires</th><th></th></tr></thead><tbody>`);
+			foreach (ref StoredToken token; tokens)
+				html.putf!(`<tr><td>%s<br><span class="muted">%s</span></td><td class="nowrap">%s</td>`~
+					`<td class="nowrap">%s</td><td><form method="post" action="/account/tokens/%d/delete">`~
+					`<button class="button">Remove</button></form></td></tr>`)(
+					token.name, token.most == Access.write ? "Read and push" : "Read",
+					token.used.isNull ? "Never" : dateText(token.used.get),
+					token.expired ? "Expired" : token.expires.isNull ? "Never" : dateText(token.expires.get),
+					token.id);
+			html.put(`</tbody></table></div>`);
+		}
+		putNotices(html, forms.tokenError, null);
+		html.putf!(`<form class="panel-body form" method="post" action="/account/tokens#tokens">`~
+			`<label>Name<input name="name" value="%s" maxlength="%d" autocomplete="off" `~
+			`placeholder="Backup script" required></label>`)(forms.tokenName, TokenName.LENGTH_MAX);
+		html.put(`<label>Expires <select name="life">`);
+		foreach (TokenLife life; [EnumMembers!TokenLife])
+			html.putf!(`<option value="%s"%s>%s</option>`)(life.to!string,
+				life == forms.tokenLife ? " selected" : "",
+				life == TokenLife.forever ? "Never" : text("In ", daysOf(life), " days"));
+		html.put(`</select></label>`);
+		html.put(forms.tokenPush ? `<label class="check"><input type="checkbox" name="push" checked> ` :
+			`<label class="check"><input type="checkbox" name="push"> `);
+		html.put(`Can push, and not only read</label>`~
+			`<p class="muted">For Git over HTTPS and feed readers. Give your name, and a token as the password. `~
+			`Tokens cannot log in here, and still work after you change your password.</p>`~
+			`<button class="button">Create token</button></form></div>`);
 	}
 
 	/// Write the SSH keys of an account and the form to add one, filled with what was
@@ -427,6 +534,24 @@ private:
 /// Shown when a password is not acceptable.
 enum PASSWORD_RULE = "Passwords need at least 8 characters.";
 static assert(Password.LENGTH_MIN == 8);
+
+/// ID in the URL. Throws a 404 if it is not a number.
+long parseId(ref HTTPRequest req)
+{
+	try
+		return req.params["id"].to!long;
+	catch (ConvException)
+		throw new HTTPServerException(HTTPStatus.notFound);
+}
+
+/// How long a token works, from a form. Throws a 400 if there is no such time.
+TokenLife parseLife(string name)
+{
+	try
+		return name.to!TokenLife;
+	catch (ConvException)
+		throw new HTTPServerException(HTTPStatus.badRequest, "Bad expiration");
+}
 
 /// URL to manage an account.
 string userUrl(ref const Account user)
