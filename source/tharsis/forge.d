@@ -11,6 +11,7 @@ import tharsis.accounts : Access, Account, AccountName, AccountStore;
 import tharsis.archive : parseFormat, replyArchive;
 import tharsis.blame : putBlame, startBlame;
 import tharsis.copies : Copies;
+import tharsis.feed : ATOM, feedLink, renderCommitFeed, renderTagFeed;
 import tharsis.finder : refuse, RepositoryFinder;
 import tharsis.git;
 import tharsis.html : encodeUrl, Html;
@@ -147,6 +148,13 @@ class Forge
 			form(repo ~ "/settings/rename", &renameRepository);
 			form(repo ~ "/settings/delete", &deleteRepository);
 		}
+		// Not limited by add, as readers can send a login instead of having a session
+		void feed(string path, RequestHandler handler)
+		{
+			server.get(path, handler).head(path, handler);
+		}
+		feed(repo ~ "/changelog.atom", &replyCommitFeed);
+		feed(repo ~ "/tags.atom", &replyTagFeed);
 		// Asked for by git with the summary URL as clone URL
 		server.get(repo ~ "/info/refs", &replyInfoRefs);
 		// The other requests of git and uploads are taken here, before their body arrives
@@ -445,9 +453,13 @@ private:
 		foreach (ref Ref item; refs)
 			if (item.kind == Ref.Kind.tag)
 				tags++;
+		string commitFeed = pageUrl(repo, "changelog.atom");
+		string tagFeed = pageUrl(repo, "tags.atom");
+		string feeds = feedLink(commitFeed, "Changelog") ~ feedLink(tagFeed, "Tags");
 		html.putf!(`<dt>Default branch:</dt><dd>%s</dd>`~
-			`<dt>Branches:</dt><dd>%d</dd><dt>Tags:</dt><dd>%d</dd></dl></div>`)(
-			head, refs.length - tags, tags);
+			`<dt>Branches:</dt><dd>%d</dd><dt>Tags:</dt><dd>%d</dd>`~
+			`<dt>Feeds:</dt><dd><a href="%s">Changelog</a> &middot; <a href="%s">Tags</a></dd></dl></div>`)(
+			head, refs.length - tags, tags, commitFeed, tagFeed);
 
 		Nullable!ObjectId tip = repo.resolve(RevisionName.parse("HEAD").get);
 		if (tip.isNull)
@@ -465,7 +477,7 @@ private:
 					putFirstPush(html, site ? site ~ repoUrl(repo) : null, head);
 				putEmpty(html, head);
 			}
-			replyPage(req, viewer, repo.name, html);
+			replyPage(req, viewer, repo.name, html, HTTPStatus.ok, feeds);
 			return;
 		}
 
@@ -478,7 +490,7 @@ private:
 		if (readme.name)
 			putReadme(html, repo, head, readme);
 		html.put(`</main>`);
-		replyPage(req, viewer, repo.name, html);
+		replyPage(req, viewer, repo.name, html, HTTPStatus.ok, feeds);
 	}
 
 	/// Reply with a page of commits from the "at" revision, only those that changed the "path"
@@ -520,6 +532,8 @@ private:
 		}
 		if (path.isRoot && target.name != head)
 			html.putf!`<a class="button" href="%s">Compare with %s</a>`(compareUrl(repo, target.name, head), head);
+		string feed = fileUrl(repo, "changelog.atom", target.name, path);
+		html.putf!`<a class="button" href="%s">Feed</a>`(feed);
 		putSwitcher(html, pageUrl(repo, "changelog"), refs, target.name, path);
 		html.put(`</div>`);
 		if (commits.length)
@@ -542,7 +556,36 @@ private:
 		if (more)
 			html.putf!`<a class="button" href="%s%d">Older &raquo;</a>`(url, page + 1);
 		html.put(`</p></main>`);
-		replyPage(req, viewer, title, html);
+		replyPage(req, viewer, title, html, HTTPStatus.ok, feedLink(feed, title));
+	}
+
+	/// Reply with a feed of the commits of the "at" revision, only those that changed the "path"
+	/// argument unless it is the root.
+	void replyCommitFeed(ref HTTPRequest req)
+	{
+		Repository repo;
+		if (findForReader(req, repo))
+			replyFeed(req, (string site) => renderCommitFeed(site, repo, findTarget(req, repo), findPath(req)));
+	}
+
+	/// Reply with a feed of the tags.
+	void replyTagFeed(ref HTTPRequest req)
+	{
+		Repository repo;
+		if (findForReader(req, repo))
+			replyFeed(req, (string site) => renderTagFeed(site, repo));
+	}
+
+	/// Reply with the feed that render gives for the scheme and host of links.
+	static void replyFeed(ref HTTPRequest req, scope string delegate(string site) render)
+	{
+		string site = siteUrl(req);
+		if (site is null)
+			throw new HTTPServerException(HTTPStatus.badRequest, "Feeds need a valid Host header");
+		string feed = render(site);
+		req.addHeader("X-Content-Type-Options", "nosniff")
+			.addHeader("Cache-Control", "private, no-cache");
+		req.reply(HTTPStatus.ok, HTTPReply.copyBuffer(feed), ATOM ~ "; charset=utf-8");
 	}
 
 	/// Reply with a commit and its changes.
@@ -877,7 +920,8 @@ private:
 		putRefs(html, repo, refs, Ref.Kind.branch, "Branches");
 		putRefs(html, repo, refs, Ref.Kind.tag, "Tags", &putLinks);
 		html.put(`</main>`);
-		replyPage(req, viewer, repo.name ~ " branches and tags", html);
+		replyPage(req, viewer, repo.name ~ " branches and tags", html, HTTPStatus.ok,
+			feedLink(pageUrl(repo, "tags.atom"), "Tags"));
 	}
 
 	/// Reply to a client starting a clone, fetch, or push.
@@ -1393,24 +1437,53 @@ private:
 		return requireManager(req, repo);
 	}
 
+	/// Get who asks by the login sent along, or a visitor if there is none. False if it is wrong.
+	bool identifyLogin(ref HTTPRequest req, out Viewer viewer)
+	{
+		viewer = Viewer(accounts !is null);
+		string credentials = req.header("Authorization");
+		if (accounts is null || credentials is null)
+			return true;
+		Login login = parseLogin(credentials);
+		viewer.account = accounts.authenticate(login.name, login.password);
+		return viewer.account.isNull == false;
+	}
+
+	/// Get the repository named in the URL for a feed reader, which has a session or sends its
+	/// login along. False if it was asked to log in instead.
+	bool findForReader(ref HTTPRequest req, out Repository repo)
+	{
+		Viewer viewer = identify(req, accounts);
+		if (viewer.account.isNull && identifyLogin(req, viewer) == false)
+		{
+			replyChallenge(req);
+			return false;
+		}
+		if (viewer.account.isNull)
+			limits.count(req);
+		try
+			repo = finder.find(req, viewer);
+		catch (LoginRequired)
+		{
+			replyChallenge(req);
+			return false;
+		}
+		return true;
+	}
+
 	/// Get the repository named in the URL for git, which sends its login along,
 	/// and the name of the account, null for visitors. False if git was answered
 	/// instead, because it has to log in or cannot use service.
 	bool findForGit(ref HTTPRequest req, Service service, out Repository repo, out string user)
 	{
-		Viewer viewer = Viewer(accounts !is null);
-		string credentials = req.header("Authorization");
-		if (accounts && credentials)
+		Viewer viewer;
+		if (identifyLogin(req, viewer) == false)
 		{
-			Login login = parseLogin(credentials);
-			viewer.account = accounts.authenticate(login.name, login.password);
-			if (viewer.account.isNull)
-			{
-				replyChallenge(req);
-				return false;
-			}
-			user = viewer.account.get.name;
+			replyChallenge(req);
+			return false;
 		}
+		if (viewer.account.isNull == false)
+			user = viewer.account.get.name;
 		try
 			repo = finder.find(req, viewer);
 		catch (LoginRequired)

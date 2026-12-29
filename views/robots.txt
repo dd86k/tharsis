@@ -12,4 +12,5 @@ Disallow: /repos/*/raw
 Disallow: /repos/*/releases/*/
 Disallow: /repos/*/search
 Disallow: /repos/*/info/refs
+Disallow: /repos/*/tags.atom
 Disallow: /login

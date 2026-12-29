@@ -3,8 +3,8 @@
 A self-hosted Git forge written in D, highly inspired by
 [Kallithea](https://kallithea-scm.org/). It has accounts, public and private
 repositories, forks, pull requests with reviews, code search, blame, releases with files,
-downloads as `.tar.gz` or `.zip`, and cloning and pushing over HTTP and SSH. Pages work
-without JavaScript.
+downloads as `.tar.gz` or `.zip`, Atom feeds, and cloning and pushing over HTTP and SSH.
+Pages work without JavaScript.
 
 It is in early development, and there is no release yet.
 
@@ -42,6 +42,10 @@ branches in the settings of a repository, or stop protecting them.
 
 Whoever can push can make a release out of a tag, and upload files to it. Those are up to
 1 GiB at once, see `--max-upload`.
+
+Changelogs, also of a single branch, folder, or file, and tags have Atom feeds to follow in a
+feed reader. For private repositories, the reader has to send your name and password, using
+HTTP Basic authentication.
 
 See `--help` for all options.
 

@@ -244,11 +244,11 @@ void putNotices(ref Html html, string error, string message)
 		html.putf!`<p class="notice" role="status">%s</p>`(message);
 }
 
-/// Send a page with the menu.
+/// Send a page with the menu, and more markup for its head element unless null.
 void replyPage(ref HTTPRequest req, ref const Viewer viewer, string title, ref Html html,
-	int status = HTTPStatus.ok)
+	int status = HTTPStatus.ok, string head = null)
 {
-	string page = renderPage(title ~ TITLE_END, renderMenu(viewer), html.data);
+	string page = renderPage(title ~ TITLE_END, renderMenu(viewer), html.data, head);
 	addPageHeaders(req);
 	req.reply(status, HTTPReply.copyBuffer(page), "text/html; charset=utf-8");
 }

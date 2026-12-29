@@ -232,6 +232,8 @@ struct Commit
 	string email;
 	/// Author date.
 	SysTime time;
+	/// Commit date, which rebasing changes.
+	SysTime committed;
 	/// Full message.
 	string message;
 
@@ -624,6 +626,12 @@ struct Repository
 	Commit[] log(ObjectId start, size_t count, size_t skip = 0, TreePath path = TreePath()) const
 	{
 		return log([start.toString()], count, skip, path);
+	}
+
+	/// Same as log, but by commit date, without going through all of the history.
+	Commit[] recent(ObjectId start, size_t count, TreePath path = TreePath()) const
+	{
+		return log([start.toString()], count, 0, path, false);
 	}
 
 	/// Path of a file before commit renamed it to path, or null if it did not, or if it is a merge.
@@ -1053,18 +1061,18 @@ private:
 	}
 
 	/// Up to count commits of a range, newest first. Only those that changed path, unless
-	/// it is the root.
-	Commit[] log(string[] range, size_t count, size_t skip, TreePath path = TreePath()) const
+	/// it is the root. Children come before their parents if graph is set, unless there is a path.
+	Commit[] log(string[] range, size_t count, size_t skip, TreePath path = TreePath(), bool graph = true) const
 	{
 		string[] paths;
-		// Graphs need this order, but git goes through all of the history for it
-		if (path.isRoot)
-			range = "--topo-order" ~ range;
-		else
+		if (path.isRoot == false)
 			paths = [path.toString()];
+		// Git goes through all of the history for this order
+		else if (graph)
+			range = "--topo-order" ~ range;
 		return parseLog(run(["log", "-z", "--no-show-signature",
 			"--no-color", "--encoding=UTF-8", "--no-patch",
-			"--format=tformat:%H%x00%P%x00%an%x00%ae%x00%at%x00%B",
+			"--format=tformat:%H%x00%P%x00%an%x00%ae%x00%at%x00%ct%x00%B",
 			"--max-count=" ~ count.to!string, "--skip=" ~ skip.to!string] ~ range ~ "--" ~ paths));
 	}
 
@@ -1512,7 +1520,7 @@ SysTime parseTime(string seconds)
 	return SysTime.fromUnixTime(clamp(unix, 0L, YEAR_9999), UTC());
 }
 
-/// Commits from NUL-terminated fields, six per commit.
+/// Commits from NUL-terminated fields, seven per commit.
 Commit[] parseLog(string text)
 {
 	Commit[] commits;
@@ -1526,6 +1534,7 @@ Commit[] parseLog(string text)
 		commit.author = cut(text, '\0');
 		commit.email = cut(text, '\0');
 		commit.time = parseTime(cut(text, '\0'));
+		commit.committed = parseTime(cut(text, '\0'));
 		commit.message = cut(text, '\0');
 		while (commit.message.length && commit.message[$ - 1] == '\n')
 			commit.message = commit.message[0 .. $ - 1];
@@ -1809,11 +1818,12 @@ unittest
 	enum A = "0123456789012345678901234567890123456789";
 	enum B = "abcdefabcdefabcdefabcdefabcdefabcdefabcd";
 	Commit[] commits = parseLog(
-		A ~ "\0" ~ B ~ " " ~ A ~ "\0dd\0d@d\x0060\0Subject\n\nBody\n\0" ~
-		B ~ "\0\0\0\0\0\0");
+		A ~ "\0" ~ B ~ " " ~ A ~ "\0dd\0d@d\x0060\x0090\0Subject\n\nBody\n\0" ~
+		B ~ "\0\0\0\0\0\0\0");
 	assert(commits.length == 2);
 	assert(commits[0].parents.length == 2);
 	assert(commits[0].time.toUnixTime == 60);
+	assert(commits[0].committed.toUnixTime == 90);
 	assert(commits[0].subject == "Subject");
 	assert(commits[0].message == "Subject\n\nBody");
 	assert(commits[1].parents.length == 0);

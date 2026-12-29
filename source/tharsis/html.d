@@ -108,33 +108,34 @@ unittest
 }
 
 /// Layout text around the title, menu, and content.
-private immutable string[4] LAYOUT = splitLayout(import("layout.html"));
+private immutable string[5] LAYOUT = splitLayout(import("layout.html"));
 
 /// Split the layout at its placeholders, which come in this order.
-private string[4] splitLayout(string layout)
+private string[5] splitLayout(string layout)
 {
-	string[4] parts;
-	foreach (size_t i, string mark; ["{{title}}", "{{menu}}", "{{content}}"])
+	string[5] parts;
+	foreach (size_t i, string mark; ["{{title}}", "{{head}}", "{{menu}}", "{{content}}"])
 	{
 		ptrdiff_t at = layout.indexOf(mark);
 		assert(at >= 0, "Layout lacks " ~ mark);
 		parts[i] = layout[0 .. at];
 		layout = layout[at + mark.length .. $];
 	}
-	parts[3] = layout;
+	parts[4] = layout;
 	return parts;
 }
 
-/// Full page. The title is text, the rest is markup.
-string renderPage(string title, string menu, string content)
+/// Full page. The title is text, the rest is markup. head goes into its head element.
+string renderPage(string title, string menu, string content, string head = null)
 {
-	return LAYOUT[0] ~ escapeHtml(title) ~ LAYOUT[1] ~ menu ~ LAYOUT[2] ~
-		content ~ LAYOUT[3];
+	return LAYOUT[0] ~ escapeHtml(title) ~ LAYOUT[1] ~ head ~ LAYOUT[2] ~ menu ~ LAYOUT[3] ~
+		content ~ LAYOUT[4];
 }
 unittest
 {
 	import std.algorithm.searching : canFind;
-	string page = renderPage("{{content}}<b>", "MENU", "CONTENT");
+	string page = renderPage("{{content}}<b>", "MENU", "CONTENT", "HEAD");
 	assert(page.canFind("<title>{{content}}&lt;b&gt;</title>"));
+	assert(page.canFind("</title>HEAD"));
 	assert(page.canFind("MENU") && page.canFind("CONTENT"));
 }

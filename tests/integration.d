@@ -30,6 +30,7 @@ import sections.commandline : testCommandLine;
 import sections.create : testCreate;
 import sections.dashboard : testDashboard;
 import sections.deleteaccounts : testDeleteAccounts;
+import sections.feeds : testFeeds;
 import sections.forks : testForks;
 import sections.guessing : testGuessing;
 import sections.history : testHistory;
@@ -68,6 +69,7 @@ shared static this()
 		"create":          &testCreate,
 		"dashboard":       &testDashboard,
 		"delete-accounts": &testDeleteAccounts,
+		"feeds":           &testFeeds,
 		"forks":           &testForks,
 		"guessing":        &testGuessing,
 		"history":         &testHistory,
