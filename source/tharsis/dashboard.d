@@ -7,6 +7,8 @@ import tharsis.accounts : Account, AccountStore;
 import tharsis.finder : RepositoryFinder;
 import tharsis.git : Repository;
 import tharsis.html : Html;
+import tharsis.issue_pages : putIssues;
+import tharsis.issues : Issue, IssueStore;
 import tharsis.parts : PAGE_SIZE, putRepositories;
 import tharsis.pull_pages : putPulls;
 import tharsis.pulls : Pull, PullStore;
@@ -17,12 +19,14 @@ import tharsis.web;
 final class Dashboard
 {
 	///
-	this(RepositoryStore store, AccountStore accounts, RepositoryFinder finder, PullStore pulls)
+	this(RepositoryStore store, AccountStore accounts, RepositoryFinder finder, PullStore pulls,
+		IssueStore issues)
 	{
 		this.store = store;
 		this.accounts = accounts;
 		this.finder = finder;
 		this.pulls = pulls;
+		this.issues = issues;
 	}
 
 	/// Add the routes of these to server.
@@ -37,6 +41,7 @@ private:
 	AccountStore accounts;
 	RepositoryFinder finder;
 	PullStore pulls;
+	IssueStore issues;
 
 	/// Reply with the dashboard, or the home page for visitors.
 	void replyFirst(ref HTTPRequest req)
@@ -60,14 +65,20 @@ private:
 	{
 		Html html;
 		html.put(`<main class="wide"><div class="panel"><h1 class="panel-title">Waiting for your review</h1>`);
-		putOpen(html, pulls.waitingFor(viewer.account.get), "Nothing is waiting for your review.");
+		putOpen!putPulls(html, pulls.waitingFor(viewer.account.get), "Nothing is waiting for your review.");
 		html.put(`</div><div class="panel"><h2 class="panel-title">Your open pull requests</h2>`);
 		Pull[] own;
 		foreach (ref Pull pull; pulls.openBy(viewer.account.get.id))
 			// Access can be gone since
 			if (finder.canRead(viewer, pull.repository))
 				own ~= pull;
-		putOpen(html, own, "You have no open pull requests.");
+		putOpen!putPulls(html, own, "You have no open pull requests.");
+		html.put(`</div><div class="panel"><h2 class="panel-title">Open issues</h2>`);
+		Issue[] open;
+		foreach (ref Issue issue; issues.openFor(viewer.account.get))
+			if (finder.canRead(viewer, issue.repository))
+				open ~= issue;
+		putOpen!putIssues(html, open, "There are no open issues in your repositories, or made by you.");
 		html.put(`</div><div class="panel"><div class="panel-title"><h2>Your repositories</h2>`~
 			`<a class="tools button" href="/new">New repository</a></div>`);
 		Repository[] repos = store.ownedBy(viewer.account.get).list() ~
@@ -83,8 +94,8 @@ private:
 
 private:
 
-/// Write the newest of found, or a line of text if there are none.
-void putOpen(ref Html html, Pull[] found, string none)
+/// Write the newest of found using putTable, or a line of text if there are none.
+void putOpen(alias putTable, T)(ref Html html, T[] found, string none)
 {
 	if (found.length == 0)
 	{
@@ -96,5 +107,5 @@ void putOpen(ref Html html, Pull[] found, string none)
 		html.putf!`<p class="panel-body">Only the newest %d of %d are listed.</p>`(PAGE_SIZE, found.length);
 		found = found[0 .. PAGE_SIZE];
 	}
-	putPulls(html, found, true);
+	putTable(html, found, true);
 }

@@ -15,6 +15,8 @@ import tharsis.database : Storage;
 import tharsis.finder : RepositoryFinder;
 import tharsis.forge : Forge;
 import tharsis.html : encodeUrl, Html, renderPage;
+import tharsis.issue_pages : IssuePages;
+import tharsis.issues : IssueStore;
 import tharsis.limits : LimitRules, VisitorLimited, VisitorLimits;
 import tharsis.locks : RepositoryBusy, RepositoryLocks;
 import tharsis.pull_pages : PullPages;
@@ -22,6 +24,7 @@ import tharsis.protection : Protections;
 import tharsis.pull_sync : PullSync;
 import tharsis.pulls : PullStore;
 import tharsis.pushes : Pushes;
+import tharsis.references : References;
 import tharsis.release_pages : ReleasePages;
 import tharsis.releases : ReleaseStore;
 import tharsis.ssh;
@@ -75,14 +78,18 @@ HTTPServer createServer(RepositoryStore store, Storage storage, AccountStore acc
 	{
 		protections = new Protections(storage, accounts, data);
 		pulls = new PullStore(storage, accounts);
+		IssueStore issues = new IssueStore(storage, accounts);
+		References references = new References(accounts, issues, pulls);
 		sync = new PullSync(pulls, finder, locks);
 		pushes = new Pushes(accounts, finder, pulls, sync, protections);
 		new AccountPages(accounts, store, locks, sshUrl.isNull == false).addRoutes(server);
-		new PullPages(pulls, accounts, finder, locks, sync, protections, limits).addRoutes(server);
+		new PullPages(pulls, accounts, finder, locks, sync, protections, references, limits).addRoutes(server);
 		releases = new ReleaseStore(storage, accounts);
-		releasePages = new ReleasePages(releases, accounts, store, finder, locks, limits, uploadLimit);
+		releasePages = new ReleasePages(releases, accounts, store, finder, locks, references, limits,
+			uploadLimit);
 		releasePages.addRoutes(server);
-		new Dashboard(store, accounts, finder, pulls).addRoutes(server);
+		new IssuePages(issues, accounts, finder, locks, references, limits).addRoutes(server);
+		new Dashboard(store, accounts, finder, pulls, issues).addRoutes(server);
 		if (cleanup)
 			new Cleaner(store, finder, pulls, locks);
 		version (Posix)

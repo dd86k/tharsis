@@ -34,6 +34,7 @@ import sections.feeds : testFeeds;
 import sections.forks : testForks;
 import sections.guessing : testGuessing;
 import sections.history : testHistory;
+import sections.issues : testIssues;
 import sections.limits : testLimits;
 import sections.login : testLogin;
 import sections.manage : testManage;
@@ -73,6 +74,7 @@ shared static this()
 		"forks":           &testForks,
 		"guessing":        &testGuessing,
 		"history":         &testHistory,
+		"issues":          &testIssues,
 		"limits":          &testLimits,
 		"login":           &testLogin,
 		"manage":          &testManage,

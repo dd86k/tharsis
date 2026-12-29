@@ -66,6 +66,8 @@ private struct Settings
 	bool everyone;
 	/// Access by account ID.
 	Access[long] members;
+	/// True if it keeps track of issues.
+	bool issues;
 	/// User to add.
 	string added;
 	/// Access of the user to add.
@@ -140,6 +142,7 @@ class Forge
 			add(repo ~ "/settings", &replySettings);
 			form(repo ~ "/settings", &changeSettings);
 			form(repo ~ "/settings/description", &describeRepository);
+			form(repo ~ "/settings/issues", &switchIssues);
 			form(repo ~ "/settings/branches/default", &chooseBranch);
 			form(repo ~ "/settings/branches/protect", (ref HTTPRequest req) => protectBranch(req, true));
 			form(repo ~ "/settings/branches/unprotect", (ref HTTPRequest req) => protectBranch(req, false));
@@ -422,7 +425,7 @@ private:
 		Viewer viewer = identify(req, accounts);
 		Repository repo = finder.find(req, viewer);
 		string head = repo.headName();
-		Html html = startPage(viewer, limits, repo, Tab.summary, head);
+		Html html = startPage(viewer, accounts, limits, repo, Tab.summary, head);
 
 		html.putf!`<div class="panel"><div class="panel-title"><h1>%s</h1>`(repo.name);
 		if (viewer.account.isNull == false)
@@ -504,7 +507,7 @@ private:
 		string title = path.isRoot ? repo.name ~ " changelog" : text(repo.name, "/", path, " history");
 		if (found.isNull)
 		{
-			Html html = startPage(viewer, limits, repo, Tab.changelog, null);
+			Html html = startPage(viewer, accounts, limits, repo, Tab.changelog, null);
 			putEmpty(html, repo.headName());
 			replyPage(req, viewer, title, html);
 			return;
@@ -519,7 +522,7 @@ private:
 			commits = commits[0 .. PAGE_SIZE];
 		Ref[] refs = repo.refs();
 
-		Html html = startPage(viewer, limits, repo, Tab.changelog, target.name);
+		Html html = startPage(viewer, accounts, limits, repo, Tab.changelog, target.name);
 		html.put(`<div class="panel"><div class="panel-title"><h1>`);
 		string head = repo.headName();
 		if (path.isRoot)
@@ -596,7 +599,7 @@ private:
 		Target target = parseTarget(repo, req.params["commit"]);
 		Commit commit = repo.log(target.commit, 1)[0];
 
-		Html html = startPage(viewer, limits, repo, Tab.changelog, commit.id.toString());
+		Html html = startPage(viewer, accounts, limits, repo, Tab.changelog, commit.id.toString());
 		html.putf!(`<div class="panel"><div class="panel-title"><h1>Changeset %s</h1>`~
 			`<a class="tools button" href="%s">Browse files</a></div>`~
 			`<pre class="panel-body message">%s</pre><dl class="panel-body facts">`~
@@ -635,7 +638,7 @@ private:
 		Nullable!Target found = findTarget(req, repo, "into");
 		if (found.isNull)
 		{
-			Html html = startPage(viewer, limits, repo, Tab.changelog, null);
+			Html html = startPage(viewer, accounts, limits, repo, Tab.changelog, null);
 			putEmpty(html, repo.headName());
 			replyPage(req, viewer, title, html);
 			return;
@@ -648,7 +651,7 @@ private:
 				from = parseTarget(repo, name);
 		Ref[] refs = repo.refs();
 
-		Html html = startPage(viewer, limits, repo, Tab.changelog, from.name);
+		Html html = startPage(viewer, accounts, limits, repo, Tab.changelog, from.name);
 		html.putf!(`<div class="panel"><h1 class="panel-title">Compare</h1>`~
 			`<form class="panel-body tools" action="%s"><label>Changes from <select name="from">`)(
 			pageUrl(repo, "compare"));
@@ -686,7 +689,7 @@ private:
 		TreePath path = findPath(req);
 		if (found.isNull)
 		{
-			Html html = startPage(viewer, limits, repo, Tab.files, null);
+			Html html = startPage(viewer, accounts, limits, repo, Tab.files, null);
 			putEmpty(html, repo.headName());
 			replyPage(req, viewer, repo.name ~ " files", html);
 			return;
@@ -697,7 +700,7 @@ private:
 		if (path.isRoot == false)
 			entry = findEntry(repo, target, path);
 
-		Html html = startPage(viewer, limits, repo, Tab.files, target.name);
+		Html html = startPage(viewer, accounts, limits, repo, Tab.files, target.name);
 		html.put(`<div class="panel"><div class="panel-title"><h1>`);
 		putBreadcrumbs(html, repo, target, path);
 		html.put(`</h1>`);
@@ -746,7 +749,7 @@ private:
 			throw new HTTPServerException(HTTPStatus.notFound);
 
 		string title = text(repo.name, "/", path, " blame");
-		Html html = startPage(viewer, limits, repo, Tab.files, target.name);
+		Html html = startPage(viewer, accounts, limits, repo, Tab.files, target.name);
 		html.put(`<div class="panel"><div class="panel-title"><h1>Blame of `);
 		putBreadcrumbs(html, repo, target, path);
 		html.putf!`</h1><a class="button" href="%s">File</a><a class="button" href="%s">History</a>`(
@@ -829,7 +832,7 @@ private:
 		TreePath path = findPath(req);
 		if (found.isNull)
 		{
-			Html html = startPage(viewer, limits, repo, Tab.search, null);
+			Html html = startPage(viewer, accounts, limits, repo, Tab.search, null);
 			putEmpty(html, repo.headName());
 			replyPage(req, viewer, title, html);
 			return;
@@ -843,7 +846,7 @@ private:
 		bool matchCase = req.query("case").length != 0;
 		Nullable!SearchText wanted = SearchText.parse(asked);
 
-		Html html = startPage(viewer, limits, repo, Tab.search, target.name);
+		Html html = startPage(viewer, accounts, limits, repo, Tab.search, target.name);
 		html.putf!(`<div class="panel"><h1 class="panel-title">Search</h1><form class="panel-body tools" action="%s">`~
 			`<input type="search" name="q" value="%s" maxlength="%d" aria-label="Text to find" required%s> `)(
 			pageUrl(repo, "search"), asked, SearchText.LENGTH_MAX, asked.length ? "" : " autofocus");
@@ -904,7 +907,7 @@ private:
 		Viewer viewer = identify(req, accounts);
 		Repository repo = finder.find(req, viewer);
 		Ref[] refs = repo.refs();
-		Html html = startPage(viewer, limits, repo, Tab.refs, null);
+		Html html = startPage(viewer, accounts, limits, repo, Tab.refs, null);
 		long[string] numbers;
 		if (accounts)
 			numbers = releases.numbers(repo.name);
@@ -1075,7 +1078,7 @@ private:
 	{
 		import std.path : baseName;
 		return Settings(baseName(repo.name), repo.description(), accounts.isPublic(repo.name),
-			accounts.members(repo.name));
+			accounts.members(repo.name), accounts.hasIssues(repo.name));
 	}
 
 	/// Change who can use the repository, or show the form again.
@@ -1130,6 +1133,19 @@ private:
 		}
 		repo.describe(description.get);
 		logInfo("%s changed the description of %s", viewer.account.get.name, repo.name);
+		req.redirect(HTTPStatus.seeOther, pageUrl(repo, "settings") ~ "?saved=1");
+	}
+
+	/// Turn the issues of the repository on or off.
+	void switchIssues(ref HTTPRequest req)
+	{
+		Repository repo;
+		Hold hold;
+		Viewer viewer = takeManaged(req, Use.edit, null, repo, hold);
+		scope(exit) hold.release();
+		bool enabled = Form.parse(req.payload).ticked("issues");
+		accounts.setIssues(repo.name, enabled);
+		logInfo("%s turned the issues of %s %s", viewer.account.get.name, repo.name, enabled ? "on" : "off");
 		req.redirect(HTTPStatus.seeOther, pageUrl(repo, "settings") ~ "?saved=1");
 	}
 
@@ -1305,7 +1321,7 @@ private:
 		Settings settings, string error)
 	{
 		string url = pageUrl(repo, "settings");
-		Html html = startPage(viewer, limits, repo, Tab.settings, null);
+		Html html = startPage(viewer, accounts, limits, repo, Tab.settings, null);
 		putNotices(html, error, error is null && req.query("saved") ? "Saved." : null);
 		html.putf!(`<div class="panel"><h1 class="panel-title">Access</h1>`~
 			`<form class="panel-body form" method="post" action="%s">`)(url);
@@ -1329,6 +1345,11 @@ private:
 			`<label>Description<input name="description" value="%s" maxlength="%d"></label>`~
 			`<button class="button">Save</button></form></div>`)(
 			url, settings.description, Description.LENGTH_MAX);
+		html.putf!(`<div class="panel"><h2 class="panel-title">Issues</h2>`~
+			`<form class="panel-body form" method="post" action="%s/issues">`~
+			`<label class="check"><input type="checkbox" name="issues"%s> Keep track of issues here</label>`~
+			`<p class="muted">Turning this off hides the issues without deleting them.</p>`~
+			`<button class="button">Save</button></form></div>`)(url, settings.issues ? " checked" : "");
 		putBranches(html, repo, protections.list(repo), settings);
 		html.putf!(`<div class="panel"><h2 class="panel-title">Rename</h2>`~
 			`<form class="panel-body form" method="post" action="%s/rename">`~

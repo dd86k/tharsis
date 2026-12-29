@@ -7,6 +7,7 @@ Disallow: /repos/*/changelog
 Disallow: /repos/*/changeset/
 Disallow: /repos/*/compare
 Disallow: /repos/*/files
+Disallow: /repos/*/issues/new
 Disallow: /repos/*/pulls/
 Disallow: /repos/*/raw
 Disallow: /repos/*/releases/*/

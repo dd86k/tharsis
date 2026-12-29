@@ -123,7 +123,7 @@ private void checkCreated()
 	same("create", propose("Bob", "Bob/tools", "topic", "alice/tools:main", "My <title>"), "303 " ~ pulls ~ "/1");
 	same("create again", propose("Bob", "Bob/tools", "topic", "alice/tools:main"), "400");
 	string content = page(VISITOR, pulls ~ "/1");
-	has("title", content, "#1 My &lt;title&gt;</h1>");
+	has("title", content, "!1 My &lt;title&gt;</h1>");
 	has("state", content, `<span class="label open">open</span>`);
 	has("author", content, "Bob wants to merge 1 changeset from");
 	has("source", content, `<a href="/repos/Bob/tools">Bob/tools</a>:<b>topic</b>`);
@@ -215,7 +215,7 @@ private void checkStates()
 		same("edit badly", status("Bob", "-d", "title=" ~ title, pull ~ "/edit"), "400");
 	same("edit", status("Bob", "-d", "title=New+title&description=New+text", pull ~ "/edit"), "303 " ~ pull);
 	content = page(VISITOR, pull);
-	has("edited", content, "#1 New title</h1>");
+	has("edited", content, "!1 New title</h1>");
 	has("edited", content, "New text");
 }
 

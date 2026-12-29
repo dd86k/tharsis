@@ -10,7 +10,7 @@ import std.array : Appender, replicate;
 import std.ascii : isDigit, toLower;
 import std.conv : text, to;
 import std.string : indexOf, indexOfAny;
-import std.typecons : Nullable;
+import std.typecons : Nullable, nullable;
 import commonmarkd.md4c;
 import ddhttpd : escapeHtml;
 import tharsis.git : cut, TreePath;
@@ -19,8 +19,20 @@ import tharsis.html : decodeUrl, encodeUrl, Html;
 /// URL of a repository page ("files" or "raw") about path.
 alias FileUrl = string delegate(string page, TreePath path);
 
-/// Render a document at the root of a repository to markup.
-string renderMarkdown(string document, FileUrl fileUrl)
+/// Issue or pull request that text refers to.
+struct Reference
+{
+	string url;
+	/// Text to show on hover.
+	string title;
+}
+
+/// Look up a reference by its sign, '#' or '!', and number. Null if there is no such one.
+alias FindReference = Nullable!Reference delegate(char sign, long number);
+
+/// Render a document at the root of a repository to markup. Has links for references
+/// unless findReference is null.
+string renderMarkdown(string document, FileUrl fileUrl, FindReference findReference = null)
 {
 	import std.encoding : sanitize;
 
@@ -32,7 +44,7 @@ string renderMarkdown(string document, FileUrl fileUrl)
 		document = document[BOM.length .. $];
 	string padded = document ~ PADDING;
 
-	Renderer renderer = new Renderer(fileUrl);
+	Renderer renderer = new Renderer(fileUrl, findReference);
 	MD_PARSER parser;
 	parser.flags = MD_DIALECT_GITHUB;
 	parser.enter_block = cast(typeof(parser.enter_block))&forward!("enterBlock", int, void*);
@@ -55,6 +67,9 @@ enum SECTION_PREFIX = "readme-";
 
 /// Elements that can be open at once before raw HTML ones are ignored.
 enum DEPTH_MAX = 100;
+
+/// Different references looked up in a document, those after stay text.
+enum REFERENCES_MAX = 100;
 
 /// Elements raw HTML can open, besides links and images.
 static immutable string[] RAW_ELEMENTS = [
@@ -171,9 +186,10 @@ final class Renderer
 	/// Thrown while rendering, if any.
 	Exception failure;
 
-	this(FileUrl fileUrl)
+	this(FileUrl fileUrl, FindReference findReference)
 	{
 		this.fileUrl = fileUrl;
+		this.findReference = findReference;
 	}
 
 	/// Open a block.
@@ -311,6 +327,8 @@ final class Renderer
 		headingText.put(content);
 		if (images)
 			alt.put(content);
+		else if (type == MD_TEXT_NORMAL)
+			putWords(content);
 		else
 			html.put(escapeHtml(content));
 	}
@@ -327,6 +345,9 @@ private:
 	}
 
 	FileUrl fileUrl;
+	FindReference findReference;
+	/// Opening tags of links by reference, or null for text
+	string[string] references;
 	Element[] elements;
 	/// Links in elements
 	size_t links;
@@ -420,6 +441,52 @@ private:
 			html.put(escapeHtml(alt));
 	}
 
+	/// Write text, with links for its references.
+	void putWords(string words)
+	{
+		size_t done;
+		if (findReference && links == 0 && inCode() == false)
+			for (size_t at; at < words.length; at++)
+			{
+				string name = referenceAt(words, at);
+				if (name is null)
+					continue;
+				if (string tag = referenceTag(name))
+				{
+					html.put(text(escapeHtml(words[done .. at]), tag, name, "</a>"));
+					done = at + name.length;
+				}
+				at += name.length - 1;
+			}
+		html.put(escapeHtml(words[done .. $]));
+	}
+
+	/// Opening tag of the link for a reference like "#12", or null if it is to stay text.
+	string referenceTag(string name)
+	{
+		if (string *known = name in references)
+			return *known;
+		if (references.length >= REFERENCES_MAX)
+			return null;
+		Nullable!Reference found = findReference(name[0], name[1 .. $].to!long);
+		string tag = found.isNull ? null :
+			text("<a", attribute("href", found.get.url), attribute("title", found.get.title), ">");
+		references[name] = tag;
+		return tag;
+	}
+
+	/// True if raw HTML put the text in code.
+	bool inCode()
+	{
+		foreach (ref Element element; elements)
+			switch (element.name)
+			{
+			case "code", "kbd", "pre", "samp": return true;
+			default:
+			}
+		return false;
+	}
+
 	/// ID for a heading, numbered when it was used before.
 	string sectionId(string heading)
 	{
@@ -449,7 +516,7 @@ private:
 		{
 			ptrdiff_t start = rest.indexOf('<');
 			string words = start < 0 ? rest : rest[0 .. start];
-			html.put(escapeHtml(decodeEntities(words)));
+			putWords(decodeEntities(words));
 			rest = rest[words.length .. $];
 			if (rest.startsWith("<!--"))
 				skip("-->");
@@ -632,6 +699,44 @@ unittest
 string attribute(string name, string value)
 {
 	return value.length ? text(" ", name, `="`, escapeHtml(value), `"`) : null;
+}
+
+/// Reference like "#12" or "!12" at an index of text, or null if there is none.
+string referenceAt(string text, size_t at)
+{
+	import std.range.primitives : back, front;
+	import std.uni : isAlphaNum;
+
+	/// Most digits, which always fit in a long
+	enum DIGITS_MAX = 18;
+	if (text[at] != '#' && text[at] != '!')
+		return null;
+	size_t end = at + 1;
+	while (end < text.length && isDigit(text[end]))
+		end++;
+	size_t digits = end - at - 1;
+	if (digits == 0 || digits > DIGITS_MAX || text[at + 1] == '0')
+		return null;
+	if (at)
+	{
+		dchar before = text[0 .. at].back;
+		if (isAlphaNum(before) || "_#!&/".canFind(before))
+			return null;
+	}
+	if (end < text.length)
+	{
+		dchar after = text[end .. $].front;
+		if (isAlphaNum(after) || after == '_')
+			return null;
+	}
+	return text[at .. end];
+}
+unittest
+{
+	assert(referenceAt("#12", 0) == "#12" && referenceAt("(!3)", 1) == "!3" && referenceAt("É #1.", 3) == "#1");
+	foreach (string bad; ["a#1", "é#1", "_#1", "##1", "!#1", "&#1", "/#1", " #", " #x", " #0", " #01", " #1a",
+		" #1é", " #1_", " #1234567890123456789"])
+		assert(referenceAt(bad, bad.indexOf('#', 1)) is null, bad);
 }
 
 /// Name of the element for a block, or null if it has none.
@@ -820,4 +925,42 @@ unittest
 		"<a href='&#x6A;ava&#10;script:alert'>x</a>", "![x](javascript:alert)", "[x]: javascript:alert\n\n[x]"])
 		assert(render(bad).canFind("href=") == false && render(bad).canFind("src=") == false, bad);
 	assert(render("[x](\"onclick=alert)").canFind(`"onclick`) == false);
+}
+unittest
+{
+	// References
+	size_t lookups;
+	string refer(string document)
+	{
+		return renderMarkdown(document, (string page, TreePath path) => path.toString(), (char sign, long number)
+		{
+			lookups++;
+			if (number != 1 && number <= 1000)
+				return Nullable!Reference();
+			return nullable(Reference(text(sign == '#' ? "/i/" : "/p/", number), `"T"`));
+		});
+	}
+	enum ISSUE = `<a href="/i/1" title="&quot;T&quot;">#1</a>`;
+	enum PULL = `<a href="/p/1" title="&quot;T&quot;">!1</a>`;
+	assert(refer("#1, <&(!1) #2") == "<p>" ~ ISSUE ~ ", &lt;&amp;(" ~ PULL ~ ") #2</p>");
+	assert(refer("# A #1") == `<h1 id="readme-a-1">A ` ~ ISSUE ~ "</h1>");
+	assert(refer("*#1*") == "<p><em>" ~ ISSUE ~ "</em></p>");
+	assert(refer("<p>#1 <b>!1</b></p>") == "<p>" ~ ISSUE ~ " <b>" ~ PULL ~ "</b></p>\n");
+	foreach (string plain; [`\#1`, `\!1`, "`#1`", "    #1", "```\n#1\n```", "<code>#1</code>", "a <kbd>*#1*</kbd>",
+		"[#1](x)", "<a href=x>#1</a>", "http://x/#1", "![#1](x)", "&#1"])
+		assert(refer(plain).canFind("/i/", "/p/") == 0, plain);
+	assert(refer("[#1](x) #1") == `<p><a href="x">#1</a> ` ~ ISSUE ~ "</p>");
+	assert(render("#1") == "<p>#1</p>");
+
+	// Each is looked up once, and only so many
+	lookups = 0;
+	refer("#1 #1 #2 #2");
+	assert(lookups == 2);
+	string many;
+	foreach (size_t i; 0 .. REFERENCES_MAX + 10)
+		many ~= text("#", 1001 + i, " ");
+	lookups = 0;
+	string result = refer(many ~ "#1001");
+	assert(lookups == REFERENCES_MAX && result.canFind(text(">#", 1000 + REFERENCES_MAX, "</a> #")));
+	assert(result.canFind(`">#1001</a></p>`));
 }

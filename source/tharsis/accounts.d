@@ -348,8 +348,8 @@ final class AccountStore
 		});
 	}
 
-	/// Start with a new repository, copied from origin unless null. Drops what is
-	/// left of an earlier one of this name.
+	/// Start with a new repository, copied from origin unless null, and then without
+	/// issues. Drops what is left of an earlier one of this name.
 	void addRepository(string repository, bool everyone, string origin = null)
 	{
 		storage.transact(()
@@ -358,11 +358,12 @@ final class AccountStore
 			long id = knownRepository(repository);
 			database.execute("UPDATE repositories SET public = ? WHERE id = ?", everyone, id);
 			if (origin)
-				database.execute("UPDATE repositories SET origin = ? WHERE id = ?", knownRepository(origin), id);
+				database.execute("UPDATE repositories SET origin = ?, has_issues = 0 WHERE id = ?",
+					knownRepository(origin), id);
 		});
 	}
 
-	/// Drop what is known about a repository, including its pull requests.
+	/// Drop what is known about a repository, including its issues and pull requests.
 	void removeRepository(string repository)
 	{
 		synchronized (storage)
@@ -387,6 +388,24 @@ final class AccountStore
 			database.execute("INSERT INTO repositories (name) VALUES (?) ON CONFLICT DO NOTHING", repository);
 			return database.execute("SELECT id FROM repositories WHERE name = ?", repository).oneValue!long;
 		}
+	}
+
+	/// True if a repository keeps track of issues. They do until told otherwise.
+	bool hasIssues(string repository)
+	{
+		synchronized (storage)
+			return database.execute("SELECT count(*) FROM repositories WHERE name = ? AND NOT has_issues",
+				repository).oneValue!long == 0;
+	}
+
+	/// Set if a repository keeps track of issues. Those it has stay in the database.
+	void setIssues(string repository, bool enabled)
+	{
+		storage.transact(()
+		{
+			database.execute("UPDATE repositories SET has_issues = ? WHERE id = ?", enabled,
+				knownRepository(repository));
+		});
 	}
 
 	/// Name of the repository that this one was copied from, or null.
@@ -620,6 +639,10 @@ unittest
 	// Forks
 	store.addRepository("bob/b", true, "Alice/repo");
 	store.addRepository("bob/A", false, "Alice/repo");
+	assert(store.hasIssues("Alice/repo") && store.hasIssues("bob/A") == false && store.hasIssues("unknown"));
+	store.setIssues("bob/A", true);
+	store.setIssues("unknown", false);
+	assert(store.hasIssues("bob/A") && store.hasIssues("unknown") == false);
 	store.addRepository("Alice/again", false, "bob/b");
 	assert(store.isPublic("bob/b") && store.isPublic("bob/A") == false);
 	assert(store.forks("Alice/repo") == ["bob/A", "bob/b"]);

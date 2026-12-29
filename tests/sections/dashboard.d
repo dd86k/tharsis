@@ -77,7 +77,7 @@ private void checkWaiting()
 	same("create", propose("Bob", "Bob/tools", "topic", "alice/tools:main", "My <title>"), "303 " ~ pulls ~ "/1");
 	string content = panel("alice", WAITING);
 	has("owner", content, LINK ~ ">My &lt;title&gt;</a>");
-	has("owner", content, `<a href="/repos/alice/tools">alice/tools</a> #1`);
+	has("owner", content, `<a href="/repos/alice/tools">alice/tools</a> !1`);
 	lacks("not made by the owner", panel("alice", OWN), LINK);
 	has("author", panel("Bob", OWN), LINK);
 	foreach (string user; ["Bob", "carol", "root"])

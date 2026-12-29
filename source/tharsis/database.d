@@ -2,6 +2,7 @@
 module tharsis.database;
 
 import std.conv : text;
+import std.datetime.systime : SysTime;
 import d2sqlite3 : Database;
 
 /// Database shared by the stores. Has to be synchronized on to use it.
@@ -167,6 +168,32 @@ private:
 			sha256 TEXT NOT NULL,
 			UNIQUE (release, name)
 		);`,
+		// Forks start without issues, as those belong with the original
+		`ALTER TABLE repositories ADD COLUMN last_issue INTEGER NOT NULL DEFAULT 0;
+		ALTER TABLE repositories ADD COLUMN has_issues INTEGER NOT NULL DEFAULT 1;
+		UPDATE repositories SET has_issues = 0 WHERE origin IS NOT NULL;
+		CREATE TABLE issues (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			repository INTEGER NOT NULL REFERENCES repositories ON DELETE CASCADE,
+			number INTEGER NOT NULL,
+			author INTEGER REFERENCES accounts ON DELETE SET NULL,
+			created INTEGER NOT NULL,
+			state TEXT NOT NULL,
+			title TEXT NOT NULL,
+			description TEXT NOT NULL,
+			UNIQUE (repository, number)
+		);
+		CREATE INDEX issues_by_author ON issues (author);
+		CREATE TABLE issue_events (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			issue INTEGER NOT NULL REFERENCES issues ON DELETE CASCADE,
+			author INTEGER REFERENCES accounts ON DELETE SET NULL,
+			created INTEGER NOT NULL,
+			kind TEXT NOT NULL,
+			body TEXT NOT NULL
+		);
+		CREATE INDEX issue_events_by_issue ON issue_events (issue);
+		CREATE INDEX issue_events_by_author ON issue_events (author);`,
 	];
 
 	/// Bring the database at path to the current schema.
@@ -188,6 +215,20 @@ private:
 		database.commit();
 	}
 }
+
+/// Text to keep in the database, where null strings become NULL.
+package string column(string text)
+{
+	return text ? text : "";
+}
+
+/// Time from the database.
+package SysTime toTime(long seconds)
+{
+	import std.datetime.timezone : UTC;
+	return SysTime.fromUnixTime(seconds, UTC());
+}
+
 unittest
 {
 	import std.exception : assertThrown;
@@ -219,10 +260,13 @@ unittest
 	// From the first schema
 	Database old = Database(path);
 	old.run("DROP TABLE branch_rules; DROP TABLE release_files; DROP TABLE releases; "~
-		"ALTER TABLE repositories DROP COLUMN last_release; PRAGMA user_version = 6");
+		"DROP TABLE issue_events; DROP TABLE issues; ALTER TABLE repositories DROP COLUMN last_release; "~
+		"ALTER TABLE repositories DROP COLUMN last_issue; ALTER TABLE repositories DROP COLUMN has_issues; "~
+		"INSERT INTO repositories (name, origin) VALUES ('fork', 1); PRAGMA user_version = 6");
 	old.close();
 	storage = new Storage(path);
-	assert(count(storage) == 1);
+	assert(count(storage) == 2);
+	assert(storage.database.execute("SELECT name FROM repositories WHERE has_issues").oneValue!string == "a");
 	storage.database.run("INSERT INTO branch_rules VALUES (1, 'main', 1)");
 	storage.close();
 

@@ -22,7 +22,7 @@ void testManage()
 	status("Bob", "-d", "public=on&name=carol&access=write", old);
 	ok("push before renaming", "git", "-C", local, "push", "-q", remote("Bob", "Bob/old"), "HEAD:main");
 	string form = "name=x&confirm=on";
-	foreach (string action; ["description", "rename", "delete"])
+	foreach (string action; ["description", "issues", "rename", "delete"])
 	{
 		same(action ~ " as visitor", status(VISITOR, "-d", form, old ~ "/" ~ action),
 			format("303 %s/login?next=/repos", url));

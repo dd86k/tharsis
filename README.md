@@ -2,7 +2,7 @@
 
 A self-hosted Git forge written in D, highly inspired by
 [Kallithea](https://kallithea-scm.org/). It has accounts, public and private
-repositories, forks, pull requests with reviews, code search, blame, releases with files,
+repositories, forks, issues, pull requests with reviews, code search, blame, releases with files,
 downloads as `.tar.gz` or `.zip`, Atom feeds, and cloning and pushing over HTTP and SSH.
 Pages work without JavaScript.
 
@@ -29,7 +29,8 @@ Create an admin account, then start the server on <http://127.0.0.1:8080>:
 Admins create the accounts of others. New repositories are private at first.
 
 Once logged in, the first page has the pull requests waiting for your review, those you
-opened, and your repositories. Visitors get the home page there, which is also at `/about`.
+opened, the open issues that concern you, and your repositories. Visitors get the home page
+there, which is also at `/about`.
 
 To only look at the repositories in a folder, without accounts or pushing:
 
@@ -39,6 +40,11 @@ To only look at the repositories in a folder, without accounts or pushing:
 
 Pushes cannot delete the default branch or rewrite its history. Owners can protect more
 branches in the settings of a repository, or stop protecting them.
+
+Whoever can read a repository can open issues there and comment. Issues are written `#1`, and
+pull requests `!1`, each with numbers of their own. Descriptions, comments, and release notes
+link to them that way. Owners can turn issues off in the settings, and forks start without
+them.
 
 Whoever can push can make a release out of a tag, and upload files to it. Those are up to
 1 GiB at once, see `--max-upload`.
@@ -125,8 +131,8 @@ accounts search code. `--search none` turns it off.
 - **Cleanup:** repositories get packed when they need it. Objects that nothing uses
   are removed after 2 to 3 weeks.
 - **Deleted repositories:** they stay in `repos/.trash` for 30 days. To bring one
-  back, move its folder to `repos/OWNER/`. It is private again, without its pull requests
-  and releases. Files of the latter stay in its `release-files` folder.
+  back, move its folder to `repos/OWNER/`. It is private again, without its issues,
+  pull requests, and releases. Files of the latter stay in its `release-files` folder.
 
 Use `--no-cleanup` to turn off the last two.
 

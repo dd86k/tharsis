@@ -226,6 +226,10 @@ private void checkEditing()
 	has("new title", content, "First</a></h1>");
 	has("new notes", content, "<p>Hello</p>");
 	has("title in the form", content, `name="title" value="First"`);
+	status("alice", "-d", "title=Bug", tools ~ "/issues/new");
+	same("edit with a reference", send("alice", "1/edit", "title=First&notes=Fixes+%231"), "303 " ~ first);
+	has("reference in notes", page("alice", first),
+		`Fixes <a href="/repos/alice/tools/issues/1" title="Bug (open)">#1</a>`);
 	same("no title", send("alice", "1/edit", "title="), "400");
 	same("edit as user", send("Bob", "1/edit", "title=x"), "403");
 	same("edit from another site", status("alice", "-H", "Origin: https://evil", "-d", "title=x", first ~ "/edit"),

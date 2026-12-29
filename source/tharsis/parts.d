@@ -27,7 +27,7 @@ enum DIFF_LIMIT = 1024 * 1024;
 enum SVG = "image/svg+xml";
 
 /// Tabs of a repository.
-enum Tab { summary, changelog, files, search, refs, releases, pulls, settings }
+enum Tab { summary, changelog, files, search, refs, releases, issues, pulls, settings }
 
 /// Revision being looked at.
 struct Target
@@ -155,7 +155,8 @@ string anchor(string path)
 //
 
 /// Begin a page with the repository bar. Tabs stay on the revision at, if any.
-Html startPage(ref const Viewer viewer, const VisitorLimits limits, ref const Repository repo, Tab current, string at)
+Html startPage(ref const Viewer viewer, AccountStore accounts, const VisitorLimits limits,
+	ref const Repository repo, Tab current, string at)
 {
 	Html html;
 	string query = at.length ? "?at=" ~ encodeUrl(at) : null;
@@ -184,6 +185,8 @@ Html startPage(ref const Viewer viewer, const VisitorLimits limits, ref const Re
 	if (viewer.accounts)
 	{
 		tab(Tab.releases, pageUrl(repo, "releases"), "Releases");
+		if (accounts.hasIssues(repo.name))
+			tab(Tab.issues, pageUrl(repo, "issues"), "Issues");
 		tab(Tab.pulls, pageUrl(repo, "pulls"), "Pull Requests");
 	}
 	if (viewer.manages(repo.name))

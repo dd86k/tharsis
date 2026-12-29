@@ -8,16 +8,16 @@ import std.typecons : Nullable;
 import ddhttpd;
 import ddlogger;
 import tharsis.accounts : Access, AccountStore;
-import tharsis.discussion : authorName;
+import tharsis.discussion : authorName, putMarkdown;
 import tharsis.finder : RepositoryFinder;
 import tharsis.form_files : FORM_FILES_MAX, FormFiles, SentFile;
-import tharsis.git : Ref, Repository, TreePath;
+import tharsis.git : Ref, Repository;
 import tharsis.html : encodeUrl, Html;
 import tharsis.limits : VisitorLimits;
 import tharsis.locks : Hold, RepositoryLocks, Use;
-import tharsis.markdown : renderMarkdown;
 import tharsis.parts;
 import tharsis.pulls : Remark, Title;
+import tharsis.references : References;
 import tharsis.releases;
 import tharsis.store : RepositoryStore;
 import tharsis.web;
@@ -35,13 +35,14 @@ final class ReleasePages
 {
 	/// Uploads have up to uploadLimit bytes, and are in store as they arrive.
 	this(ReleaseStore releases, AccountStore accounts, RepositoryStore store, RepositoryFinder finder,
-		RepositoryLocks locks, VisitorLimits limits, size_t uploadLimit)
+		RepositoryLocks locks, References references, VisitorLimits limits, size_t uploadLimit)
 	{
 		this.releases = releases;
 		this.accounts = accounts;
 		this.store = store;
 		this.finder = finder;
 		this.locks = locks;
+		this.references = references;
 		this.limits = limits;
 		this.uploadLimit = uploadLimit;
 	}
@@ -98,6 +99,7 @@ private:
 	RepositoryStore store;
 	RepositoryFinder finder;
 	RepositoryLocks locks;
+	References references;
 	VisitorLimits limits;
 	size_t uploadLimit;
 
@@ -113,7 +115,7 @@ private:
 		if (more)
 			found = found[0 .. RELEASES_SIZE];
 
-		Html html = startPage(viewer, limits, repo, Tab.releases, null);
+		Html html = startPage(viewer, accounts, limits, repo, Tab.releases, null);
 		html.put(`<div class="panel"><div class="panel-title"><h1>Releases</h1>`);
 		if (canPush(viewer, repo))
 			html.putf!`<a class="tools button" href="%s">New release</a>`(pageUrl(repo, "releases/new"));
@@ -189,7 +191,7 @@ private:
 		string notes, string error)
 	{
 		long[string] numbers = releases.numbers(repo.name);
-		Html html = startPage(viewer, limits, repo, Tab.releases, null);
+		Html html = startPage(viewer, accounts, limits, repo, Tab.releases, null);
 		html.put(`<div class="panel"><h1 class="panel-title">New release</h1>`);
 		putNotices(html, error, null);
 		Ref[] tags;
@@ -232,7 +234,7 @@ private:
 	void putPage(ref HTTPRequest req, ref const Viewer viewer, ref const Repository repo, ref const Release release,
 		string error)
 	{
-		Html html = startPage(viewer, limits, repo, Tab.releases, null);
+		Html html = startPage(viewer, accounts, limits, repo, Tab.releases, null);
 		putNotices(html, error, null);
 		ReleaseFile[] files = putRelease(html, repo, repo.refs(), release, "h1");
 		if (canPush(viewer, repo))
@@ -288,12 +290,7 @@ private:
 		putAge(html, release.created);
 		html.put(`</p>`);
 		if (release.notes.length)
-		{
-			string at = tag.isNull ? "HEAD" : tag.get.name;
-			html.put(`<div class="panel-body markdown">`);
-			html.put(renderMarkdown(release.notes, (string page, TreePath path) => fileUrl(repo, page, at, path)));
-			html.put(`</div>`);
-		}
+			putMarkdown(html, references, repo, tag.isNull ? "HEAD" : tag.get.name, release.notes);
 		if (tag.isNull == false)
 		{
 			html.put(`<p class="panel-body">Source code: `);

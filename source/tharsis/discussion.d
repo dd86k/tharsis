@@ -11,7 +11,15 @@ import tharsis.html : Html;
 import tharsis.markdown : renderMarkdown;
 import tharsis.parts;
 import tharsis.pulls;
+import tharsis.references : References;
 import tharsis.web : putNotices;
+
+/// Shown when a title is not acceptable.
+enum TITLE_RULE = text("The title has to be a line of up to ", Title.LENGTH_MAX, " characters.");
+/// Shown when a description or comment is not acceptable.
+enum REMARK_RULE = "This text is too long.";
+/// Shown below the field for a description or comment.
+enum MARKDOWN_HINT = "Can have Markdown. Write #1 for an issue, or !1 for a pull request.";
 
 /// Line number that someone picked, like "n12-file-0123456789ab". Starts with "o"
 /// when it is from before the changes.
@@ -118,8 +126,9 @@ final class Discussion : Margin
 {
 	/// Threads and events of pull, whose page is at url. Without changes, diff is empty.
 	this(ref const Repository repo, ref const Pull pull, string url, PullThread[] threads, PullEvent[] events,
-		ref const Diff diff, bool canWrite, Draft draft)
+		ref const Diff diff, References references, bool canWrite, Draft draft)
 	{
+		this.references = references;
 		this.repo = repo;
 		this.pull = pull;
 		this.url = url;
@@ -213,6 +222,7 @@ final class Discussion : Margin
 	}
 
 private:
+	References references;
 	Repository repo;
 	Pull pull;
 	string url;
@@ -235,7 +245,7 @@ private:
 			html.putf!`<div class="said" id="event-%d"><p><b>%s</b> `(comment.id, authorName(comment.author));
 			putAge(html, comment.created);
 			html.put(`</p>`);
-			putMarkdown(html, repo, pull, comment.body);
+			putMarkdown(html, references, repo, pull.branch, comment.body);
 			html.put(`</div>`);
 		}
 		if (canWrite)
@@ -268,12 +278,28 @@ void putTextField(ref Html html, string label, size_t rows, string entered)
 		label, rows, Remark.LENGTH_MAX, entered);
 }
 
-/// Write Markdown whose links are about the branch of pull.
-void putMarkdown(ref Html html, ref const Repository repo, ref const Pull pull, string document)
+/// Write the fields for the title and description of an issue or pull request.
+void putTitleFields(ref Html html, string title, string description)
 {
-	string branch = pull.branch;
+	// Browsers drop the first line break of a textarea
+	html.putf!(`<label>Title<input name="title" value="%s" maxlength="%d" required></label>`~
+		`<label>Description<textarea name="description" rows="8" maxlength="%d">`~"\n"~`%s</textarea></label>`)(
+		title, Title.LENGTH_MAX, Remark.LENGTH_MAX, description);
+}
+
+/// Write a label for the state of an issue or pull request.
+void putState(ref Html html, string state)
+{
+	html.putf!`<span class="label %s">%s</span>`(state, state);
+}
+
+/// Write Markdown whose links are about the revision at, and that can refer to issues and
+/// pull requests of repo.
+void putMarkdown(ref Html html, References references, ref const Repository repo, string at, string document)
+{
 	html.put(`<div class="panel-body markdown">`);
-	html.put(renderMarkdown(document, (string page, TreePath path) => fileUrl(repo, page, branch, path)));
+	html.put(renderMarkdown(document, (string page, TreePath path) => fileUrl(repo, page, at, path),
+		(char sign, long number) => references.find(repo, sign, number)));
 	html.put(`</div>`);
 }
 

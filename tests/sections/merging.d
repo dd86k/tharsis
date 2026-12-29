@@ -131,7 +131,7 @@ private void checkCommit()
 	same("people", server("log", "-1", "--format=%an <%ae> %cn <%ce>", "main"),
 		"carol <carol@tharsis> carol <carol@tharsis>");
 	same("message", server("log", "-1", "--format=%B", "main"),
-		"Merge pull request #1 from Bob/tools:topic\n\nFix <b> & \"é\"\n");
+		"Merge pull request !1 from Bob/tools:topic\n\nFix <b> & \"é\"\n");
 	same("files", server("ls-tree", "--name-only", "main"), "file\none");
 	string clone = work ~ "/clone";
 	ok("clone", "git", "clone", "-q", repos ~ "/alice/tools", clone);
@@ -209,7 +209,7 @@ private void checkObstacles()
 	status("alice", "-d", "", pull ~ "/reopen");
 	same("merge after all", merge("alice", pull), "303 " ~ pull);
 	same("message within", server("log", "-1", "--format=%s", "main"),
-		format("Merge pull request #%d from feature", last));
+		format("Merge pull request !%d from feature", last));
 }
 
 /// Check a merge when the branch already has some of the commits, which nothing told
@@ -288,13 +288,13 @@ private void checkNames()
 	string pull = open("Bob", "Bob/tools", "secret");
 	same("merge a private source", merge("alice", pull), "303 " ~ pull);
 	same("private source", server("log", "-1", "--format=%B", "main"),
-		format("Merge pull request #%d from secret\n\nA title\n", last));
+		format("Merge pull request !%d from secret\n\nA title\n", last));
 	branch("Bob", "Bob/tools", "deleted", "four");
 	pull = open("Bob", "Bob/tools", "deleted");
 	status("Bob", "-d", "confirm=on", repos ~ "/Bob/tools/settings/delete");
 	same("merge a deleted source", merge("alice", pull), "303 " ~ pull);
 	same("deleted source", server("log", "-1", "--format=%s", "main"),
-		format("Merge pull request #%d from deleted", last));
+		format("Merge pull request !%d from deleted", last));
 }
 
 /// Check that nothing in a repository makes git run programs when merging.

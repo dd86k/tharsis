@@ -17,13 +17,9 @@ import tharsis.parts;
 import tharsis.protection : Protections;
 import tharsis.pull_sync : PullSync;
 import tharsis.pulls;
+import tharsis.references : References;
 import tharsis.web;
 
-/// Shown when a title is not acceptable.
-private enum TITLE_RULE = "The title has to be a line of up to 200 characters.";
-static assert(Title.LENGTH_MAX == 200);
-/// Shown when a description or comment is not acceptable.
-private enum REMARK_RULE = "This text is too long.";
 /// Shown when an open pull request has the same branches.
 private enum TWIN = "There already is an open pull request for these branches.";
 /// Shown when there was a push since the page was opened.
@@ -73,7 +69,7 @@ final class PullPages
 {
 	///
 	this(PullStore pulls, AccountStore accounts, RepositoryFinder finder, RepositoryLocks locks, PullSync sync,
-		Protections protections, VisitorLimits limits)
+		Protections protections, References references, VisitorLimits limits)
 	{
 		this.limits = limits;
 		this.pulls = pulls;
@@ -82,6 +78,7 @@ final class PullPages
 		this.locks = locks;
 		this.sync = sync;
 		this.protections = protections;
+		this.references = references;
 	}
 
 	/// Add the pull request routes to server.
@@ -119,6 +116,7 @@ private:
 	RepositoryLocks locks;
 	PullSync sync;
 	Protections protections;
+	References references;
 	VisitorLimits limits;
 
 	/// Reply with the pull requests of a repository, by default the open ones.
@@ -134,7 +132,7 @@ private:
 		if (more)
 			found = found[0 .. PAGE_SIZE];
 
-		Html html = startPage(viewer, limits, repo, Tab.pulls, null);
+		Html html = startPage(viewer, accounts, limits, repo, Tab.pulls, null);
 		html.put(`<div class="panel"><div class="panel-title"><h1>Pull Requests</h1>`);
 		if (canPush(viewer, repo))
 			html.putf!`<a class="tools button" href="%s">New pull request</a>`(pageUrl(repo, "pulls/new"));
@@ -397,7 +395,7 @@ private:
 		string from = pull.sourceBranch;
 		if (pull.source && pull.source != pull.repository && accounts.isPublic(pull.source))
 			from = pull.source ~ ":" ~ from;
-		string number = text("pull request #", pull.number);
+		string number = text("pull request !", pull.number);
 		ObjectId commit = repo.commitMerge(trial.tree, trial.into, pull.head,
 			text("Merge ", number, " from ", from), pull.title, account.name);
 		// Not known anymore after, when the branch has all of head
@@ -618,7 +616,7 @@ private:
 	{
 		Ref[] refs = proposal.source.refs();
 		string url = pageUrl(proposal.source, "pulls/new");
-		Html html = startPage(viewer, limits, proposal.source, Tab.pulls, null);
+		Html html = startPage(viewer, accounts, limits, proposal.source, Tab.pulls, null);
 		html.put(`<div class="panel"><h1 class="panel-title">New pull request</h1>`);
 		putNotices(html, error, null);
 		html.putf!`<form class="panel-body tools" action="%s"><label>Merge <select name="from">`(url);
@@ -654,7 +652,7 @@ private:
 			html.putf!(`<div class="panel"><form class="panel-body form" method="post" action="%s">`~
 				`<input type="hidden" name="from" value="%s"><input type="hidden" name="into" value="%s:%s">`)(
 				url, proposal.from.name, proposal.target.name, proposal.into.name);
-			putPullFields(html, title, description);
+			putTitleFields(html, title, description);
 			if (accounts.isPublic(proposal.source.name) == false && proposal.source != proposal.target)
 				html.putf!`<p class="muted">Everyone who can read %s will see these changes.</p>`(proposal.target.name);
 			html.put(`<button class="button">Create pull request</button></form></div>`);
@@ -681,13 +679,14 @@ private:
 			diff = repo.diff(span, DIFF_LIMIT);
 		}
 		PullEvent[] events = pulls.events(pull.id);
-		Discussion discussion = new Discussion(repo, pull, url, pulls.threads(pull.id), events, diff, known, draft);
+		Discussion discussion = new Discussion(repo, pull, url, pulls.threads(pull.id), events, diff, references,
+			known, draft);
 		if (draft.spot.isNull == false && discussion.hasDraft == false)
 			draft.error = NO_LINE;
 
-		Html html = startPage(viewer, limits, repo, Tab.pulls, null);
-		html.putf!`<div class="panel"><div class="panel-title"><h1>#%d %s</h1>`(pull.number, pull.title);
-		putState(html, pull.state);
+		Html html = startPage(viewer, accounts, limits, repo, Tab.pulls, null);
+		html.putf!`<div class="panel"><div class="panel-title"><h1>!%d %s</h1>`(pull.number, pull.title);
+		putState(html, pull.state.to!string);
 		html.put(`</div>`);
 		putNotices(html, discussion.hasDraft ? null : draft.error, null);
 		Nullable!ObjectId into = repo.branch(pull.branch);
@@ -702,14 +701,14 @@ private:
 			html.putf!`. It is %d behind`(comparison.counts.behind);
 		html.put(`.</p>`);
 		if (pull.description.length)
-			putMarkdown(html, repo, pull, pull.description);
+			putMarkdown(html, references, repo, pull.branch, pull.description);
 		else
 			html.put(`<p class="panel-body muted">No description.</p>`);
 		if (canManage(viewer, pull))
 		{
 			html.putf!(`<details class="panel-body"><summary>Edit</summary>`~
 				`<form class="form" method="post" action="%s/edit">`)(url);
-			putPullFields(html, pull.title, pull.description);
+			putTitleFields(html, pull.title, pull.description);
 			html.put(`<button class="button">Save</button></form></details>`);
 		}
 		html.put(`</div>`);
@@ -725,7 +724,7 @@ private:
 			if (event.thread)
 				discussion.putEvent(html, event);
 			else
-				putEvent(html, repo, pull, event);
+				putEvent(html, references, repo, pull, event);
 		putReviews(html, repo, pull, events);
 		// Not for everyone, as trying to merge adds objects
 		if (pull.state == PullState.open && canManage(viewer, pull))
@@ -749,7 +748,7 @@ private:
 			putChanges(html, stats, diff, note, discussion);
 		}
 		html.put(`</main>`);
-		replyPage(req, viewer, text(pull.title, " - ", repo.name, " #", pull.number), html,
+		replyPage(req, viewer, text(pull.title, " - ", repo.name, " !", pull.number), html,
 			draft.error ? HTTPStatus.badRequest : HTTPStatus.ok);
 	}
 
@@ -819,7 +818,7 @@ private:
 		}
 		html.putf!`<div class="panel"><form class="panel-body form" method="post" action="%s/comment">`(url);
 		putTextField(html, "Comment", 5, entered);
-		html.put(`<p class="muted">Can have Markdown.</p><button class="button">Comment</button>`);
+		html.put(`<p class="muted">` ~ MARKDOWN_HINT ~ `</p><button class="button">Comment</button>`);
 		if (pull.state == PullState.open && viewer.account.get.id != pull.authorId)
 			html.putf!(` <button class="button" formaction="%s/approve">Approve</button>`~
 				` <button class="button" formaction="%s/reject">Request changes</button>`~
@@ -839,16 +838,16 @@ private:
 void putPulls(ref Html html, Pull[] found, bool mixed)
 {
 	html.putf!(`<div class="scroll"><table class="list"><thead><tr><th>%s</th><th>Title</th><th>Into</th>`~
-		`<th>Author</th><th>Created</th></tr></thead><tbody>`)(mixed ? "Repository" : "#");
+		`<th>Author</th><th>Created</th></tr></thead><tbody>`)(mixed ? "Repository" : "Number");
 	foreach (ref Pull pull; found)
 	{
 		if (mixed)
-			html.putf!`<tr><td class="nowrap"><a href="/repos/%s">%s</a> #%d</td><td class="clip">`(
+			html.putf!`<tr><td class="nowrap"><a href="/repos/%s">%s</a> !%d</td><td class="clip">`(
 				encodeUrl(pull.repository), pull.repository, pull.number);
 		else
-			html.putf!`<tr><td>%d</td><td class="clip">`(pull.number);
+			html.putf!`<tr><td>!%d</td><td class="clip">`(pull.number);
 		if (pull.state != PullState.open)
-			putState(html, pull.state);
+			putState(html, pull.state.to!string);
 		html.putf!`<a class="repo" href="%s">%s</a></td><td>%s</td><td>%s</td><td class="nowrap">`(
 			pullUrl(pull), pull.title, pull.branch, authorName(pull.author));
 		putAge(html, pull.created);
@@ -949,22 +948,6 @@ void suggest(ref const Repository repo, Comparison comparison, Target from, out 
 	description = message.strip;
 }
 
-/// Write the fields for the title and description of a pull request.
-void putPullFields(ref Html html, string title, string description)
-{
-	// Browsers drop the first line break of a textarea
-	html.putf!(`<label>Title<input name="title" value="%s" maxlength="%d" required></label>`~
-		`<label>Description<textarea name="description" rows="8" maxlength="%d">`~"\n"~`%s</textarea></label>`)(
-		title, Title.LENGTH_MAX, Remark.LENGTH_MAX, description);
-}
-
-/// Write a label for a state.
-void putState(ref Html html, PullState state)
-{
-	string name = state.to!string;
-	html.putf!`<span class="label %s">%s</span>`(name, name);
-}
-
 /// Write whether an open pull request can be merged, with a button to do it if allowed.
 void putMerge(ref Html html, ref const Repository repo, ref const Pull pull, string url, bool allowed)
 {
@@ -991,7 +974,8 @@ void putMerge(ref Html html, ref const Repository repo, ref const Pull pull, str
 }
 
 /// Write something that happened to pull, other than comments on lines.
-void putEvent(ref Html html, ref const Repository repo, ref const Pull pull, ref const PullEvent event)
+void putEvent(ref Html html, References references, ref const Repository repo, ref const Pull pull,
+	ref const PullEvent event)
 {
 	string author = authorName(event.author);
 	bool hasBody = event.body.length != 0;
@@ -1037,7 +1021,7 @@ void putEvent(ref Html html, ref const Repository repo, ref const Pull pull, ref
 	html.put(`</p>`);
 	if (hasBody)
 	{
-		putMarkdown(html, repo, pull, event.body);
+		putMarkdown(html, references, repo, pull.branch, event.body);
 		html.put(`</div>`);
 	}
 }

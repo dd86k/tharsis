@@ -8,7 +8,7 @@ import std.datetime.systime : Clock, SysTime;
 import std.typecons : Nullable, nullable;
 import d2sqlite3 : Database, Row;
 import tharsis.accounts : AccountStore;
-import tharsis.database : Storage;
+import tharsis.database : column, Storage, toTime;
 import tharsis.pulls : Remark, Title;
 
 /// Name of a file to download, which is also the end of its URL.
@@ -218,14 +218,13 @@ private:
 	/// Releases matching the end of a query.
 	Release[] select(Args...)(string condition, Args args)
 	{
-		import std.datetime.timezone : UTC;
 		Release[] releases;
 		synchronized (storage)
 			foreach (Row row; database.execute("SELECT releases.id, number, tag, title, notes, accounts.name, "~
 				"releases.created FROM releases JOIN repositories ON repositories.id = releases.repository "~
 				"LEFT JOIN accounts ON accounts.id = releases.author " ~ condition, args))
 				releases ~= Release(row.peek!long(0), row.peek!long(1), row.peek!string(2), row.peek!string(3),
-					row.peek!string(4), row.peek!string(5), SysTime.fromUnixTime(row.peek!long(6), UTC()));
+					row.peek!string(4), row.peek!string(5), toTime(row.peek!long(6)));
 		return releases;
 	}
 
@@ -238,12 +237,6 @@ private:
 				files ~= ReleaseFile(row.peek!string(0), row.peek!string(1), row.peek!long(2), row.peek!string(3));
 		return files;
 	}
-}
-
-/// Text to keep in the database, where null strings become NULL.
-private string column(string text)
-{
-	return text ? text : "";
 }
 
 unittest

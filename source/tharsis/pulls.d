@@ -6,10 +6,10 @@ import std.datetime.systime : Clock, SysTime;
 import std.typecons : Nullable, nullable;
 import d2sqlite3;
 import tharsis.accounts : Account, AccountStore;
-import tharsis.database : Storage;
+import tharsis.database : column, Storage, toTime;
 import tharsis.git : Description, ObjectId;
 
-/// Title of a pull request or release, a line that is not empty.
+/// Title of an issue, pull request, or release, a line that is not empty.
 struct Title
 {
 	/// Longest title, in bytes.
@@ -478,19 +478,6 @@ private:
 				row.peek!string(11), ObjectId.parse(row.peek!string(12)), ObjectId.parse(row.peek!string(13)));
 		return pulls;
 	}
-}
-
-/// Text to keep in the database, where null strings become NULL.
-private string column(string text)
-{
-	return text ? text : "";
-}
-
-/// Time from the database.
-private SysTime toTime(long seconds)
-{
-	import std.datetime.timezone : UTC;
-	return SysTime.fromUnixTime(seconds, UTC());
 }
 
 unittest
