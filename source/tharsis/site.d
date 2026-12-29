@@ -26,7 +26,7 @@ import tharsis.release_pages : ReleasePages;
 import tharsis.releases : ReleaseStore;
 import tharsis.ssh;
 import tharsis.store : RepositoryStore;
-import tharsis.web : LoginRequired, WebUrl;
+import tharsis.web : LoginRequired, renderHome, Viewer, WebUrl;
 
 /// Content-Type for pages.
 private enum HTML = "text/html; charset=utf-8";
@@ -34,9 +34,8 @@ private enum HTML = "text/html; charset=utf-8";
 /// Biggest form accepted from visitors, which is held in memory.
 private enum VISITOR_FORM_LIMIT = 64 * 1024;
 
-/// Home page, rendered at compile time.
-private immutable string HOME = renderPage("Tharsis",
-	import("home-menu.html"), import("home.html"));
+/// Home page without accounts, rendered at compile time.
+private immutable string HOME = renderHome(Viewer.init);
 /// Stylesheet for all pages.
 private immutable string STYLE = import("style.css");
 /// Logo, also used as the favicon.
@@ -58,7 +57,6 @@ HTTPServer createServer(RepositoryStore store, Storage storage, AccountStore acc
 {
 	// Forge accepts more from accounts, and from git
 	HTTPServer server = new HTTPServer().onError(toDelegate(&replyError)).maxUploadSize(VISITOR_FORM_LIMIT);
-	addStatic(server, "/about", HOME, HTML);
 	addStatic(server, "/style.css", STYLE, "text/css; charset=utf-8");
 	addStatic(server, "/logo.svg", LOGO, "image/svg+xml");
 	addStatic(server, "/icons.svg", ICONS, "image/svg+xml");
@@ -84,7 +82,7 @@ HTTPServer createServer(RepositoryStore store, Storage storage, AccountStore acc
 		releases = new ReleaseStore(storage, accounts);
 		releasePages = new ReleasePages(releases, accounts, store, finder, locks, limits, uploadLimit);
 		releasePages.addRoutes(server);
-		new Dashboard(store, accounts, finder, pulls, HOME).addRoutes(server);
+		new Dashboard(store, accounts, finder, pulls).addRoutes(server);
 		if (cleanup)
 			new Cleaner(store, finder, pulls, locks);
 		version (Posix)
@@ -93,7 +91,10 @@ HTTPServer createServer(RepositoryStore store, Storage storage, AccountStore acc
 					webUrl.isNull ? null : webUrl.get.toString());
 	}
 	else
+	{
 		addStatic(server, "/", HOME, HTML);
+		addStatic(server, "/about", HOME, HTML);
+	}
 	new Forge(store, accounts, finder, locks, copies, pulls, sync, pushes, protections, limits, releases,
 		releasePages, pushLimit, sshUrl).addRoutes(server);
 	return server;

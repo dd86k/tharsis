@@ -2,46 +2,31 @@
 <section id="about">
   <div class="jumbotron">
     <h1><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><use href="/logo.svg#anvil"/></svg>Tharsis</h1>
-    <p><b>Tharsis</b> is a source code management system for <b>Git</b>, highly
-      inspired by <a href="https://kallithea-scm.org/">Kallithea</a>, with a web
-      interface that is easy to use for users and admins. Install it on your own
-      server and host your own repositories.</p>
-    <p>Tharsis is in early development. All of the features below work, besides
-      editing files on-line, which is planned.</p>
+    <p>A <b>Git</b> forge to host on your own server. Share repositories, review
+      code, and publish releases, all from one small program.</p>
     <p>
-      <a class="btn" href="#features">Learn more &raquo;</a>
-      <a class="btn" href="/repos">See it in action &raquo;</a>
-      <a class="btn" href="#internals">Look inside &raquo;</a>
+      <a class="btn" href="/repos">Browse repositories &raquo;</a>
+      <a class="btn plain" href="#start">Get started</a>
     </p>
+    <p class="note">In early development, and highly inspired by
+      <a href="https://kallithea-scm.org/">Kallithea</a>.</p>
   </div>
 </section>
 <section id="features">
   <div class="feature">
-    <h2>Built-in push/pull server</h2>
-    <p>Speak the <b>Git</b> wire protocol over HTTPS and SSH. Decide who has
-      access to each repository, and what they can do with it.</p>
-  </div>
-  <div class="feature">
-    <h2>Easy to host</h2>
-    <p>One native executable with its pages and styles built in. No interpreter,
-      no asset directory, and no external scripts or fonts.</p>
-  </div>
-  <div class="feature">
     <h2>Code review</h2>
-    <p>Fork a repository, push your changes, and submit them as a pull request.
-      Review the code line by line, discuss it, and merge it with a button.</p>
+    <p>Fork, push, and open a pull request. Comment on single lines, approve or
+      reject, then merge with a button.</p>
+    <div class="shot" role="img" aria-label="Comment on a changed line">
+      <pre><span class="del">-	writeln("Hello");</span>
+<span class="add">+	writeln("Hello, Mars!");</span></pre>
+      <p><b>alice</b> <span class="label approved">approved</span> Much warmer.</p>
+    </div>
   </div>
   <div class="feature">
-    <h2>Contribute on-line</h2>
-    <p>Edit files and upload new ones from the browser, without a local
-      clone.</p>
-    <pre class="shot"><span class="del">-	writeln("Hello");</span>
-<span class="add">+	writeln("Hello, forge!");</span></pre>
-  </div>
-  <div class="feature">
-    <h2>History visualised</h2>
-    <p>Follow branches and merges in the changelog graph. Read diffs in
-      colour.</p>
+    <h2>History</h2>
+    <p>Follow branches and merges in the changelog graph, down to a single
+      folder or file.</p>
     <svg class="shot" viewBox="0 0 300 112" role="img" aria-label="Commit graph">
       <g fill="none" stroke-width="2">
         <path stroke="#577632" d="M20 16V96"/>
@@ -59,7 +44,82 @@
     </svg>
   </div>
   <div class="feature">
-    <h2>And more!..</h2>
+    <h2>Search and blame</h2>
+    <p>Find text in the files of any branch or tag, and the changeset each line
+      came from.</p>
+    <div class="shot" role="img" aria-label="Lines found by a search">
+      <p><b>source/main.d</b></p>
+      <pre><span class="muted">12</span>  void <mark>erupt</mark>(Volcano v)
+<span class="muted">31</span>  	olympus.<mark>erupt</mark>();
+<span class="muted">32</span>  	pavonis.<mark>erupt</mark>();</pre>
+    </div>
+  </div>
+  <div class="feature">
+    <h2>HTTP and SSH</h2>
+    <p>Clone and push over either one, with a password or your SSH keys.</p>
+  </div>
+  <div class="feature">
+    <h2>Access control</h2>
+    <p>Repositories are private at first. Choose who can read or push, and
+      protect branches from being deleted or rewritten.</p>
+  </div>
+  <div class="feature">
+    <h2>Releases</h2>
+    <p>Turn a tag into a release with notes and files. Any version downloads as
+      <code>.tar.gz</code> or <code>.zip</code>.</p>
+  </div>
+  <div class="feature">
+    <h2>Feeds</h2>
+    <p>Follow the commits and tags of a repository in your feed reader, using
+      Atom.</p>
+  </div>
+  <div class="feature">
+    <h2>Light pages</h2>
+    <p>No JavaScript, no external fonts, and no trackers. They fit phones
+      too.</p>
+  </div>
+  <div class="feature">
+    <h2>Easy to host</h2>
+    <p>One native executable with its pages built in, and one folder to back
+      up.</p>
+  </div>
+</section>
+<section id="start">
+  <div class="page-header">
+    <h1>Get started</h1>
+    <p>There is no release yet. With a checkout, a D compiler, and DUB, create
+      an admin account and start the server:</p>
+    <pre>dub build
+./tharsis --data ~/forge --admin NAME
+./tharsis --data ~/forge</pre>
+    <p>It listens on <code>http://127.0.0.1:8080</code>. Admins create the
+      accounts of others, and everyone with an account can create
+      repositories.</p>
+    <p>To only browse the repositories you have in a folder, without accounts
+      or pushing:</p>
+    <pre>./tharsis --browse ~/projects</pre>
+    <p>The README covers HTTPS, SSH, visitor limits, and backups.</p>
+  </div>
+</section>
+<section id="internals">
+  <div class="page-header">
+    <h1>Internals</h1>
+    <p>Tharsis is built from small parts:</p>
+    <dl class="facts">
+      <dt>Language:</dt>
+      <dd><a href="https://dlang.org/">D</a></dd>
+      <dt>Repositories:</dt>
+      <dd><a href="https://git-scm.com/">Git</a></dd>
+      <dt>HTTP server:</dt>
+      <dd><a href="https://code.dlang.org/packages/ddhttpd">ddhttpd</a></dd>
+      <dt>Database:</dt>
+      <dd><a href="https://sqlite.org/">SQLite</a>, using
+        <a href="https://code.dlang.org/packages/d2sqlite3">d2sqlite3</a></dd>
+      <dt>Markdown:</dt>
+      <dd><a href="https://code.dlang.org/packages/commonmark-d">commonmark-d</a></dd>
+      <dt>Logging:</dt>
+      <dd><a href="https://code.dlang.org/packages/ddlogger">ddlogger</a></dd>
+    </dl>
   </div>
 </section>
 <section id="name">
@@ -68,34 +128,6 @@
     <p>Tharsis is a volcanic plateau on Mars, home to some of the largest
       volcanoes known. Any forge needs a fire, and Mars is what the D language
       was first called.</p>
-  </div>
-</section>
-<section id="downloads">
-  <div class="page-header">
-    <h1>Downloads</h1>
-    <p>There is no release yet. With a checkout, build and run it using DUB:</p>
-    <pre>dub run -- --data ~/forge --admin NAME
-dub run -- --data ~/forge</pre>
-    <p>The first command creates an admin account, who can add users. Everyone
-      with an account can create repositories, which are private at first, and
-      choose who else can read or push in the settings of each.</p>
-    <p>To only browse the repositories you have in a folder, without accounts
-      or pushing:</p>
-    <pre>dub run -- --browse ~/projects</pre>
-  </div>
-</section>
-<section id="internals">
-  <div class="page-header">
-    <h1>Internals</h1>
-    <p>Tharsis is built from small parts:</p>
-    <dl>
-      <dt>Language:</dt>
-      <dd><a href="https://dlang.org/">D</a></dd>
-      <dt>HTTP server:</dt>
-      <dd><a href="https://code.dlang.org/packages/ddhttpd">ddhttpd</a></dd>
-      <dt>Logging:</dt>
-      <dd><a href="https://code.dlang.org/packages/ddlogger">ddlogger</a></dd>
-    </dl>
   </div>
 </section>
 </main>

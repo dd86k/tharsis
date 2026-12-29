@@ -101,9 +101,11 @@ section { padding-top: 25px; }
 .jumbotron h1 { display: flex; align-items: center; }
 .jumbotron .logo { width: 1.3em; height: 1.3em; margin-right: 0.2em; color: var(--green); }
 .jumbotron p { margin-bottom: 15px; font-size: 21px; }
+.jumbotron .note { margin-bottom: 0; font-size: 14px; }
 
-/* Keep it clear of the navigation bar */
+/* Keep them clear of the navigation bar */
 #about { scroll-margin-top: 70px; }
+#features, #start, #internals, #name { scroll-margin-top: 30px; }
 
 .btn {
   display: inline-block;
@@ -117,9 +119,11 @@ section { padding-top: 25px; }
   border-radius: 6px;
 }
 .btn:hover, .btn:focus { color: white; text-decoration: none; }
+.btn.plain { color: var(--green-dark); background: white; }
 
-#features { display: grid; gap: 0 30px; padding-top: 40px; }
+#features { display: grid; gap: 15px 30px; padding-top: 10px; }
 .feature { min-width: 0; }
+.feature h2 { font-size: 24px; }
 
 .shot {
   display: block;
@@ -129,6 +133,10 @@ section { padding-top: 25px; }
   border: 1px solid #ddd;
   border-radius: 4px;
 }
+.shot pre { margin: 0; background: none; border: 0; }
+.shot p { margin: 0; padding: 6px 10px; font-size: 13px; }
+.shot pre + p { border-top: 1px solid #ddd; }
+.shot p:first-child { border-bottom: 1px solid #ddd; }
 .add { background: #dfd; }
 .del { background: #fdd; }
 
@@ -158,6 +166,7 @@ section { padding-top: 25px; }
   .navbar input:checked ~ ul { display: block; }
 }
 @media (min-width: 768px) {
+  #features { grid-template-columns: repeat(2, 1fr); }
   .container { width: 750px; }
   .jumbotron { padding: 48px 60px; }
   .jumbotron h1 { font-size: 63px; }

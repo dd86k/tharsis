@@ -284,6 +284,19 @@ void replyPageLater(ref HTTPRequest req, ref const Viewer viewer, string title, 
 	req.replyStream(HTTPStatus.ok, &read, "text/html; charset=utf-8", -1, done);
 }
 
+/// Home page, with a menu of its own.
+string renderHome(const Viewer viewer)
+{
+	return renderPage("Tharsis", import("home-menu.html") ~ renderSession(viewer), import("home.html"));
+}
+
+/// Send the home page.
+void replyHome(ref HTTPRequest req, ref const Viewer viewer)
+{
+	addPageHeaders(req);
+	req.reply(HTTPStatus.ok, HTTPReply.copyBuffer(renderHome(viewer)), "text/html; charset=utf-8");
+}
+
 private:
 
 /// Added to the title of all pages.
@@ -311,6 +324,13 @@ string renderMenu(ref const Viewer viewer)
 	if (viewer.admin)
 		html.put(`<li><a href="/users">Users</a></li>`);
 	html.put(`<li><a href="/about">About</a></li>`);
+	return html.data ~ renderSession(viewer);
+}
+
+/// Menu items to log in or out, none when browsing a folder.
+string renderSession(ref const Viewer viewer)
+{
+	Html html;
 	if (viewer.accounts && viewer.account.isNull)
 		html.put(`<li class="end"><a href="/login">Log in</a></li>`);
 	else if (viewer.accounts)

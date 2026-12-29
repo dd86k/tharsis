@@ -45,7 +45,11 @@ private void checkVisitors()
 	string content = page(VISITOR, url ~ "/");
 	has("home page", content, `id="features"`);
 	lacks("home page", content, WAITING);
-	has("home page with an account", page("alice", url ~ "/about"), `id="features"`);
+	has("home page", content, `href="/login"`);
+	content = page("alice", url ~ "/about");
+	has("home page with an account", content, `id="features"`);
+	has("home page with an account", content, `action="/logout"`);
+	lacks("home page with an account", content, `href="/login"`);
 	has("link to it", page("alice", url ~ "/"), `href="/about"`);
 	foreach (string user; [VISITOR, "alice"])
 		has("cache for '" ~ user ~ "'", page(user, "-D", "-", "-o", NULL_FILE, url ~ "/"),

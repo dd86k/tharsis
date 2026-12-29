@@ -13,23 +13,23 @@ import tharsis.pulls : Pull, PullStore;
 import tharsis.store : RepositoryStore;
 import tharsis.web;
 
-/// Serves the dashboard to accounts, and the home page to visitors.
+/// Serves the dashboard to accounts, and the home page.
 final class Dashboard
 {
-	/// Visitors get the page home, which is never freed.
-	this(RepositoryStore store, AccountStore accounts, RepositoryFinder finder, PullStore pulls, string home)
+	///
+	this(RepositoryStore store, AccountStore accounts, RepositoryFinder finder, PullStore pulls)
 	{
 		this.store = store;
 		this.accounts = accounts;
 		this.finder = finder;
 		this.pulls = pulls;
-		this.home = home;
 	}
 
-	/// Add the route of the dashboard to server.
+	/// Add the routes of these to server.
 	void addRoutes(HTTPServer server)
 	{
 		server.get("/", &replyFirst).head("/", &replyFirst);
+		server.get("/about", &replyAbout).head("/about", &replyAbout);
 	}
 
 private:
@@ -37,20 +37,22 @@ private:
 	AccountStore accounts;
 	RepositoryFinder finder;
 	PullStore pulls;
-	string home;
 
 	/// Reply with the dashboard, or the home page for visitors.
 	void replyFirst(ref HTTPRequest req)
 	{
 		Viewer viewer = identify(req, accounts);
-		if (viewer.account.isNull == false)
-		{
+		if (viewer.account.isNull)
+			replyHome(req, viewer);
+		else
 			putDashboard(req, viewer);
-			return;
-		}
-		// Otherwise browsers can show it again after logging in
-		req.addHeader("Cache-Control", "private, no-cache");
-		req.reply(HTTPStatus.ok, HTTPReply.staticBuffer(home), "text/html; charset=utf-8");
+	}
+
+	/// Reply with the home page.
+	void replyAbout(ref HTTPRequest req)
+	{
+		Viewer viewer = identify(req, accounts);
+		replyHome(req, viewer);
 	}
 
 	/// Reply with the dashboard of viewer, who has an account.
