@@ -138,3 +138,9 @@ rdmd tests/integration.d
 ```
 
 The second one also needs curl 7.84 or later, and ssh-keygen.
+
+## License
+
+Tharsis is under the [BSD Zero Clause License](LICENSE) (0BSD).
+
+Notices of the libraries it uses are in [THIRD-PARTY](THIRD-PARTY).
