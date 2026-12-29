@@ -15,20 +15,10 @@ import commonmarkd.md4c;
 import ddhttpd : escapeHtml;
 import tharsis.git : cut, TreePath;
 import tharsis.html : decodeUrl, encodeUrl, Html;
+import tharsis.linker : FindReference, Linker;
 
 /// URL of a repository page ("files" or "raw") about path.
 alias FileUrl = string delegate(string page, TreePath path);
-
-/// Issue or pull request that text refers to.
-struct Reference
-{
-	string url;
-	/// Text to show on hover.
-	string title;
-}
-
-/// Look up a reference by its sign, '#' or '!', and number. Null if there is no such one.
-alias FindReference = Nullable!Reference delegate(char sign, long number);
 
 /// Render a document at the root of a repository to markup. Has links for references
 /// unless findReference is null.
@@ -67,9 +57,6 @@ enum SECTION_PREFIX = "readme-";
 
 /// Elements that can be open at once before raw HTML ones are ignored.
 enum DEPTH_MAX = 100;
-
-/// Different references looked up in a document, those after stay text.
-enum REFERENCES_MAX = 100;
 
 /// Elements raw HTML can open, besides links and images.
 static immutable string[] RAW_ELEMENTS = [
@@ -189,7 +176,7 @@ final class Renderer
 	this(FileUrl fileUrl, FindReference findReference)
 	{
 		this.fileUrl = fileUrl;
-		this.findReference = findReference;
+		this.linker = new Linker(findReference);
 	}
 
 	/// Open a block.
@@ -345,9 +332,7 @@ private:
 	}
 
 	FileUrl fileUrl;
-	FindReference findReference;
-	/// Opening tags of links by reference, or null for text
-	string[string] references;
+	Linker linker;
 	Element[] elements;
 	/// Links in elements
 	size_t links;
@@ -444,35 +429,7 @@ private:
 	/// Write text, with links for its references.
 	void putWords(string words)
 	{
-		size_t done;
-		if (findReference && links == 0 && inCode() == false)
-			for (size_t at; at < words.length; at++)
-			{
-				string name = referenceAt(words, at);
-				if (name is null)
-					continue;
-				if (string tag = referenceTag(name))
-				{
-					html.put(text(escapeHtml(words[done .. at]), tag, name, "</a>"));
-					done = at + name.length;
-				}
-				at += name.length - 1;
-			}
-		html.put(escapeHtml(words[done .. $]));
-	}
-
-	/// Opening tag of the link for a reference like "#12", or null if it is to stay text.
-	string referenceTag(string name)
-	{
-		if (string *known = name in references)
-			return *known;
-		if (references.length >= REFERENCES_MAX)
-			return null;
-		Nullable!Reference found = findReference(name[0], name[1 .. $].to!long);
-		string tag = found.isNull ? null :
-			text("<a", attribute("href", found.get.url), attribute("title", found.get.title), ">");
-		references[name] = tag;
-		return tag;
+		html.put(links == 0 && inCode() == false ? linker.link(words) : escapeHtml(words));
 	}
 
 	/// True if raw HTML put the text in code.
@@ -701,44 +658,6 @@ string attribute(string name, string value)
 	return value.length ? text(" ", name, `="`, escapeHtml(value), `"`) : null;
 }
 
-/// Reference like "#12" or "!12" at an index of text, or null if there is none.
-string referenceAt(string text, size_t at)
-{
-	import std.range.primitives : back, front;
-	import std.uni : isAlphaNum;
-
-	/// Most digits, which always fit in a long
-	enum DIGITS_MAX = 18;
-	if (text[at] != '#' && text[at] != '!')
-		return null;
-	size_t end = at + 1;
-	while (end < text.length && isDigit(text[end]))
-		end++;
-	size_t digits = end - at - 1;
-	if (digits == 0 || digits > DIGITS_MAX || text[at + 1] == '0')
-		return null;
-	if (at)
-	{
-		dchar before = text[0 .. at].back;
-		if (isAlphaNum(before) || "_#!&/".canFind(before))
-			return null;
-	}
-	if (end < text.length)
-	{
-		dchar after = text[end .. $].front;
-		if (isAlphaNum(after) || after == '_')
-			return null;
-	}
-	return text[at .. end];
-}
-unittest
-{
-	assert(referenceAt("#12", 0) == "#12" && referenceAt("(!3)", 1) == "!3" && referenceAt("É #1.", 3) == "#1");
-	foreach (string bad; ["a#1", "é#1", "_#1", "##1", "!#1", "&#1", "/#1", " #", " #x", " #0", " #01", " #1a",
-		" #1é", " #1_", " #1234567890123456789"])
-		assert(referenceAt(bad, bad.indexOf('#', 1)) is null, bad);
-}
-
 /// Name of the element for a block, or null if it has none.
 string blockName(int type)
 {
@@ -929,6 +848,7 @@ unittest
 unittest
 {
 	// References
+	import tharsis.linker : Reference, REFERENCES_MAX;
 	size_t lookups;
 	string refer(string document)
 	{

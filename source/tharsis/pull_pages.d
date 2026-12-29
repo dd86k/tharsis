@@ -656,7 +656,7 @@ private:
 			if (accounts.isPublic(proposal.source.name) == false && proposal.source != proposal.target)
 				html.putf!`<p class="muted">Everyone who can read %s will see these changes.</p>`(proposal.target.name);
 			html.put(`<button class="button">Create pull request</button></form></div>`);
-			putNewCommits(html, both, comparison, proposal.from.commit, refs);
+			putNewCommits(html, references.linker(proposal.target), both, comparison, proposal.from.commit, refs);
 			putNewChanges(html, both, comparison, proposal.from.commit);
 		}
 		html.put(`</main>`);
@@ -714,7 +714,7 @@ private:
 		html.put(`</div>`);
 
 		if (comparison.counts.ahead)
-			putNewCommits(html, repo, comparison, pull.head, repo.refs());
+			putNewCommits(html, references.linker(repo), repo, comparison, pull.head, repo.refs());
 		string site = siteUrl(req);
 		if (site && pull.state == PullState.open)
 			html.putf!(`<div class="panel"><h2 class="panel-title">Try it</h2><pre class="panel-body">`~

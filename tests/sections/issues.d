@@ -3,6 +3,7 @@ module sections.issues;
 
 import std.algorithm.searching : findSplitAfter, findSplitBefore;
 import std.array : replicate;
+import std.file : write;
 import std.format : format;
 import harness;
 import sections.pulls : change, local, prepare, propose, pulls, push, repos;
@@ -22,6 +23,7 @@ void testIssues()
 	checkEditing();
 	checkNumbers();
 	checkReferences();
+	checkCommits();
 	checkSwitch();
 	checkDashboard();
 	checkPages();
@@ -205,6 +207,46 @@ private void checkReferences()
 	status("alice", "--data-urlencode", "body=Here #1 and !1", repos ~ "/alice/hidden/issues/1/comment");
 	has("references of another repository", page("alice", repos ~ "/alice/hidden/issues/1"),
 		`<p>Here <a href="/repos/alice/hidden/issues/1" title="x (open)">#1</a> and !1</p>`);
+}
+
+/// Check that commit messages link to the issues and pull requests they refer to.
+private void checkCommits()
+{
+	enum ISSUE = `<a href="/repos/alice/tools/issues/1" title="Best (open)">#1</a>`;
+	enum PULL = `<a href="/repos/alice/tools/pulls/1" title="A title (open)">!1</a>`;
+	string tools = repos ~ "/alice/tools";
+	write(local ~ "/noted", "one\ntwo\n");
+	git(local, "add", ".");
+	commit(local, "Fix <#1>, see !1 and #9\n\nBody of #1");
+	string fix = git(local, "rev-parse", "HEAD");
+	// Made before there was an issue
+	ok("old commit", finish(start(["git", "-C", local, "commit", "-q", "--allow-empty", "-m", "Old #1"], null,
+		["GIT_COMMITTER_DATE": "2020-01-01T00:00:00Z"])));
+	push("alice", "alice/tools", "HEAD:refs/heads/notes");
+
+	string link(string words)
+	{
+		return format(`<a class="subject" href="/repos/alice/tools/changeset/%s">%s</a>`, fix, words);
+	}
+	string subject = link("Fix &lt;") ~ ISSUE ~ link("&gt;, see ") ~ PULL ~ link(" and #9");
+	foreach (string path; ["/changelog?at=notes", "/compare?from=notes&into=main"])
+	{
+		string content = page(VISITOR, tools ~ path);
+		has("commit in " ~ path, content, subject);
+		has("old commit in " ~ path, content, ">Old #1</a></td>");
+	}
+	has("commit", page(VISITOR, tools ~ "/changeset/" ~ fix),
+		`message">Fix &lt;` ~ ISSUE ~ "&gt;, see " ~ PULL ~ " and #9\n\nBody of " ~ ISSUE ~ "</pre>");
+	has("blame", page(VISITOR, tools ~ "/blame?at=notes&path=noted"),
+		`<div class="muted">Fix &lt;` ~ ISSUE ~ "&gt;, see " ~ PULL ~ " and #9</div>");
+	push("alice", "alice/tools", fix ~ ":refs/heads/fix");
+	has("branch", page(VISITOR, tools ~ "/refs"), `<td class="clip">Fix &lt;` ~ ISSUE ~ "&gt;, see ");
+
+	// Before a pull request is there, its commits are in the fork
+	push("Bob", "Bob/tools", fix ~ ":refs/heads/fix");
+	has("new pull request", page("Bob", repos ~ "/Bob/tools/pulls/new?from=fix&into=alice/tools:main"),
+		ISSUE ~ `<a class="subject" href="/repos/Bob/tools/changeset/` ~ fix);
+	lacks("fork", page(VISITOR, repos ~ "/Bob/tools/changelog?at=fix"), "/issues/1");
 }
 
 /// Check turning issues on and off, which forks start without.

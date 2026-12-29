@@ -11,6 +11,7 @@ import tharsis.git;
 import tharsis.graph : layoutGraph, putGraph;
 import tharsis.html : encodeUrl, Html;
 import tharsis.limits : VisitorLimits;
+import tharsis.linker : Linker;
 import tharsis.markdown : renderMarkdown;
 import tharsis.web : Viewer;
 
@@ -295,8 +296,8 @@ void putRepositories(ref Html html, AccountStore accounts, Repository[] repos)
 }
 
 /// Write a table of commits, with or without their graph. Links go to the element called
-/// place in the page of each, unless null.
-void putCommits(ref Html html, ref const Repository repo, Commit[] commits,
+/// place in the page of each, unless null. Their messages get the links of linker.
+void putCommits(ref Html html, Linker linker, ref const Repository repo, Commit[] commits,
 	Ref[] refs, bool graph, string place = null)
 {
 	html.put(`<div class="scroll"><table class="list commits"><thead><tr>`);
@@ -318,9 +319,11 @@ void putCommits(ref Html html, ref const Repository repo, Commit[] commits,
 		foreach (ref Ref item; refs)
 			if (item.commit == commit.id)
 				putLabel(html, repo, item);
-		html.putf!`<a class="subject" href="%s">%s</a></td><td class="author">%s</td><td>`(
-			commitUrl(repo, commit.id, place),
-			commit.subject.length ? commit.subject : "(no message)", commit.author);
+		Html opening;
+		opening.putf!`<a class="subject" href="%s">`(commitUrl(repo, commit.id, place));
+		html.put(linker.link(commit.subject.length ? commit.subject : "(no message)", commit.committed,
+			opening.data, "</a>"));
+		html.putf!`</td><td class="author">%s</td><td>`(commit.author);
 		putAge(html, commit.time);
 		html.put(`</td></tr>`);
 	}
@@ -518,10 +521,11 @@ Comparison putVerdict(ref Html html, ref const Repository repo, Target from, Tar
 }
 
 /// Write the panel of commits that lead from the base of a comparison to head.
-void putNewCommits(ref Html html, ref const Repository repo, Comparison comparison, ObjectId head, Ref[] refs)
+void putNewCommits(ref Html html, Linker linker, ref const Repository repo, Comparison comparison, ObjectId head,
+	Ref[] refs)
 {
 	html.put(`<div class="panel"><h2 class="panel-title">Changesets</h2>`);
-	putCommits(html, repo, repo.logMissing(head, comparison.base.get, PAGE_SIZE), refs, false);
+	putCommits(html, linker, repo, repo.logMissing(head, comparison.base.get, PAGE_SIZE), refs, false);
 	if (comparison.counts.ahead > PAGE_SIZE)
 		html.putf!`<p class="panel-body muted">Only the newest %d are listed.</p>`(PAGE_SIZE);
 	html.put(`</div>`);
@@ -642,8 +646,9 @@ void putDiffLine(ref Html html, ref const DiffLine line, string asked)
 	}
 }
 
-/// Write a table of the refs of a kind. Calls putLinks, unless null, to add links to each.
-void putRefs(ref Html html, ref const Repository repo, Ref[] refs, Ref.Kind kind, string title,
+/// Write a table of the refs of a kind. Their messages get the links of linker. Calls putLinks,
+/// unless null, to add more to each.
+void putRefs(ref Html html, Linker linker, ref const Repository repo, Ref[] refs, Ref.Kind kind, string title,
 	scope void delegate(ref const Ref) putLinks = null)
 {
 	string head = repo.headName();
@@ -661,7 +666,9 @@ void putRefs(ref Html html, ref const Repository repo, Ref[] refs, Ref.Kind kind
 		putLabel(html, repo, item);
 		html.put(`</td><td>`);
 		putHash(html, repo, item.commit);
-		html.putf!`</td><td class="clip">%s</td><td class="nowrap">`(item.subject);
+		html.put(`</td><td class="clip">`);
+		html.put(linker.link(item.subject, item.time));
+		html.put(`</td><td class="nowrap">`);
 		putAge(html, item.time);
 		html.putf!`</td><td class="nowrap"><a href="%s">Files</a>`(
 			fileUrl(repo, "files", item.name, TreePath()));

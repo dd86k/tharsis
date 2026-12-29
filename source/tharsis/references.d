@@ -6,7 +6,7 @@ import std.typecons : Nullable, nullable;
 import tharsis.accounts : AccountStore;
 import tharsis.git : Repository;
 import tharsis.issues : Issue, IssueStore;
-import tharsis.markdown : Reference;
+import tharsis.linker : Linker, Reference;
 import tharsis.parts : pageUrl;
 import tharsis.pulls : Pull, PullStore;
 
@@ -34,16 +34,22 @@ final class References
 			if (issue.isNull)
 				break;
 			return nullable(Reference(pageUrl(repo, text("issues/", number)),
-				text(issue.get.title, " (", issue.get.state, ")")));
+				text(issue.get.title, " (", issue.get.state, ")"), issue.get.created));
 		case '!':
 			Nullable!Pull pull = pulls.find(repo.name, number);
 			if (pull.isNull)
 				break;
 			return nullable(Reference(pageUrl(repo, text("pulls/", number)),
-				text(pull.get.title, " (", pull.get.state, ")")));
+				text(pull.get.title, " (", pull.get.state, ")"), pull.get.created));
 		default:
 		}
 		return Nullable!Reference();
+	}
+
+	/// Linker for text about repo, like the commits on a page.
+	Linker linker(Repository repo)
+	{
+		return new Linker((char sign, long number) => find(repo, sign, number));
 	}
 
 private:

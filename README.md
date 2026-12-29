@@ -42,9 +42,9 @@ Pushes cannot delete the default branch or rewrite its history. Owners can prote
 branches in the settings of a repository, or stop protecting them.
 
 Whoever can read a repository can open issues there and comment. Issues are written `#1`, and
-pull requests `!1`, each with numbers of their own. Descriptions, comments, and release notes
-link to them that way. Owners can turn issues off in the settings, and forks start without
-them.
+pull requests `!1`, each with numbers of their own. Descriptions, comments, release notes, and
+commit messages link to them that way. Owners can turn issues off in the settings, and forks
+start without them.
 
 Whoever can push can make a release out of a tag, and upload files to it. Those are up to
 1 GiB at once, see `--max-upload`.

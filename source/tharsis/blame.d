@@ -3,6 +3,7 @@ module tharsis.blame;
 
 import tharsis.git;
 import tharsis.html : Html;
+import tharsis.linker : Linker;
 import tharsis.parts : anchor, commitUrl, fileUrl, putAge, Target;
 import tharsis.query : Ending, GitQuery, QUERY_SECONDS, Turns;
 
@@ -17,8 +18,9 @@ GitQuery startBlame(Repository repo, ObjectId commit, TreePath path)
 	return new GitQuery(&turns, "git blame in " ~ repo.name, OUTPUT_MAX, () => repo.blame(commit, path));
 }
 
-/// Write the lines of a file with the changesets that query found for them.
-void putBlame(ref Html html, ref const Repository repo, const GitQuery query, string content)
+/// Write the lines of a file with the changesets that query found for them. Their messages get
+/// the links of linker.
+void putBlame(ref Html html, Linker linker, ref const Repository repo, const GitQuery query, string content)
 {
 	final switch (query.ending)
 	{
@@ -60,7 +62,7 @@ void putBlame(ref Html html, ref const Repository repo, const GitQuery query, st
 			{
 				html.putf!`<td class="origin" rowspan="%d">`(lines.length);
 				if (known)
-					putOrigin(html, repo, all[0], lines.length > 1);
+					putOrigin(html, linker, repo, all[0], lines.length > 1);
 				html.put(`</td>`);
 			}
 			html.putf!`<td class="line"><a href="#L%d">%d</a></td><td>%s</td></tr>`(number, number, line);
@@ -92,7 +94,7 @@ version (Posix) unittest
 			Thread.sleep(1.msecs);
 		}
 		Html html;
-		putBlame(html, repo, query, "one\n<two>\nthree\nfour");
+		putBlame(html, new Linker(null), repo, query, "one\n<two>\nthree\nfour");
 		return html.data;
 	}
 	string page = put(`printf '` ~ A ~ ` 2 2 2\nauthor <Eve>\nsummary Why\nfilename x\n'; exec sleep 60`, true);
@@ -112,7 +114,7 @@ version (Posix) unittest
 private:
 
 /// Write what is known of the changeset that lines come from. Its subject needs room for two.
-void putOrigin(ref Html html, ref const Repository repo, ref const Blame blame, bool roomy)
+void putOrigin(ref Html html, Linker linker, ref const Repository repo, ref const Blame blame, bool roomy)
 {
 	string subject = blame.subject.length ? blame.subject : "(no message)";
 	html.putf!`<div><a class="hash" href="%s" title="%s">%s</a> <span class="author">%s</span> `(
@@ -124,5 +126,9 @@ void putOrigin(ref Html html, ref const Repository repo, ref const Blame blame, 
 			fileUrl(repo, "blame", blame.before.get.toString(), blame.beforePath));
 	html.put(`</div>`);
 	if (roomy)
-		html.putf!`<div class="muted">%s</div>`(subject);
+	{
+		html.put(`<div class="muted">`);
+		html.put(linker.link(subject, blame.committed));
+		html.put(`</div>`);
+	}
 }

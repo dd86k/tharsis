@@ -329,6 +329,8 @@ struct Blame
 	string author;
 	/// Author date.
 	SysTime time;
+	/// Commit date, which rebasing changes.
+	SysTime committed;
 	/// First line of the message.
 	string subject;
 	/// Path of the file in that commit.
@@ -1352,6 +1354,9 @@ Blame[] parseBlame(string text)
 			case "author-time":
 				blame.time = parseTime(line);
 				break;
+			case "committer-time":
+				blame.committed = parseTime(line);
+				break;
 			case "summary":
 				blame.subject = line;
 				break;
@@ -1399,7 +1404,8 @@ unittest
 	enum A = "0123456789012345678901234567890123456789";
 	enum B = "abcdefabcdefabcdefabcdefabcdefabcdefabcd";
 	assert(parseBlame(null) is null);
-	string output = A ~ " 7 3 1\nauthor A b\nauthor-time 60\nsummary Two  words\nprevious " ~ B ~ " old name\n"~
+	string output = A ~ " 7 3 1\nauthor A b\nauthor-time 60\ncommitter-time 90\nsummary Two  words\n"~
+		"previous " ~ B ~ " old name\n"~
 		"filename new\n" ~
 		B ~ " 1 1 1\nauthor filename x\nauthor-time 0\nsummary \nboundary\nfilename \"a\\tb\"\n" ~
 		A ~ " 6 2 1\nprevious " ~ B ~ " old name\nfilename new\n" ~
@@ -1410,6 +1416,7 @@ unittest
 	assert(all[0].path.toString() == "a\tb" && all[0].before.isNull);
 	assert(all[1].line == 2 && all[1].count == 2 && all[1].commit.toString() == A);
 	assert(all[1].author == "A b" && all[1].time.toUnixTime == 60 && all[1].subject == "Two  words");
+	assert(all[1].committed.toUnixTime == 90);
 	assert(all[1].before.get.toString() == B && all[1].beforePath.toString() == "old name");
 	assert(all[2].line == 9 && all[2].count == 2 && all[2].author == "filename x");
 	// Cut short anywhere

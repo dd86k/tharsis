@@ -16,6 +16,7 @@ import tharsis.finder : refuse, RepositoryFinder;
 import tharsis.git;
 import tharsis.html : encodeUrl, Html;
 import tharsis.limits : SearchAccess, VisitorLimited, VisitorLimits, VisitorSlot;
+import tharsis.linker : Linker;
 import tharsis.locks : Hold, RepositoryLocks, Use;
 import tharsis.parts;
 import tharsis.protection : Protections;
@@ -23,6 +24,7 @@ import tharsis.pull_sync : PullSync;
 import tharsis.pulls : PullStore;
 import tharsis.pushes : Push, Pushes;
 import tharsis.query : GitQuery;
+import tharsis.references : References;
 import tharsis.release_pages : ReleasePages, releaseUrl;
 import tharsis.releases : Release, ReleaseStore;
 import tharsis.search : FILE_LINES, PAGE_LINES, putFindings, searchUrl, startSearch;
@@ -86,10 +88,12 @@ class Forge
 	/// up to pushLimit bytes. sshUrl is shown to accounts unless null.
 	this(RepositoryStore store, AccountStore accounts, RepositoryFinder finder, RepositoryLocks locks,
 		Copies copies, PullStore pulls, PullSync sync, Pushes pushes, Protections protections, VisitorLimits limits,
-		ReleaseStore releases, ReleasePages releasePages, size_t pushLimit, Nullable!SshUrl sshUrl)
+		ReleaseStore releases, ReleasePages releasePages, References references, size_t pushLimit,
+		Nullable!SshUrl sshUrl)
 	{
 		this.releases = releases;
 		this.releasePages = releasePages;
+		this.references = references;
 		this.pulls = pulls;
 		this.sshUrl = sshUrl;
 		this.sync = sync;
@@ -183,6 +187,8 @@ private:
 	ReleaseStore releases;
 	/// Null when browsing a folder
 	ReleasePages releasePages;
+	/// Null when browsing a folder
+	References references;
 	VisitorLimits limits;
 	size_t pushLimit;
 	Nullable!SshUrl sshUrl;
@@ -419,6 +425,12 @@ private:
 			finder.named(viewer, accounts.forks(repo.name)));
 	}
 
+	/// Linker for the commit messages of repo.
+	Linker linkerOf(ref const Repository repo)
+	{
+		return references ? references.linker(repo) : new Linker(null);
+	}
+
 	/// Reply with the latest changes and readme.
 	void replySummary(ref HTTPRequest req)
 	{
@@ -485,7 +497,7 @@ private:
 		}
 
 		html.put(`<div class="panel"><h2 class="panel-title">Latest Changes</h2>`);
-		putCommits(html, repo, repo.log(tip.get, SUMMARY_SIZE), refs, false);
+		putCommits(html, linkerOf(repo), repo, repo.log(tip.get, SUMMARY_SIZE), refs, false);
 		html.putf!`<p class="panel-body"><a href="%s">Full changelog &raquo;</a></p></div>`(
 			pageUrl(repo, "changelog"));
 
@@ -540,7 +552,8 @@ private:
 		putSwitcher(html, pageUrl(repo, "changelog"), refs, target.name, path);
 		html.put(`</div>`);
 		if (commits.length)
-			putCommits(html, repo, commits, refs, path.isRoot, path.isRoot ? null : anchor(path.toString()));
+			putCommits(html, linkerOf(repo), repo, commits, refs, path.isRoot,
+				path.isRoot ? null : anchor(path.toString()));
 		else
 			html.putf!`<p class="panel-body">%s</p>`(
 				page > 1 ? "No more changesets." : "No changesets have this path.");
@@ -602,10 +615,11 @@ private:
 		Html html = startPage(viewer, accounts, limits, repo, Tab.changelog, commit.id.toString());
 		html.putf!(`<div class="panel"><div class="panel-title"><h1>Changeset %s</h1>`~
 			`<a class="tools button" href="%s">Browse files</a></div>`~
-			`<pre class="panel-body message">%s</pre><dl class="panel-body facts">`~
-			`<dt>Author:</dt><dd>%s &lt;%s&gt;</dd><dt>Date:</dt><dd>`)(
-			commit.id.brief, fileUrl(repo, "files", commit.id.toString(), TreePath()),
-			commit.message, commit.author, commit.email);
+			`<pre class="panel-body message">`)(
+			commit.id.brief, fileUrl(repo, "files", commit.id.toString(), TreePath()));
+		html.put(linkerOf(repo).link(commit.message, commit.committed));
+		html.putf!(`</pre><dl class="panel-body facts">`~
+			`<dt>Author:</dt><dd>%s &lt;%s&gt;</dd><dt>Date:</dt><dd>`)(commit.author, commit.email);
 		putAge(html, commit.time);
 		html.putf!`</dd><dt>Changeset:</dt><dd class="hash">%s</dd>`(commit.id.toString());
 		foreach (ref ObjectId parent; commit.parents)
@@ -673,7 +687,7 @@ private:
 		html.put(`</div>`);
 		if (comparison.base.isNull == false)
 		{
-			putNewCommits(html, repo, comparison, from.commit, refs);
+			putNewCommits(html, linkerOf(repo), repo, comparison, from.commit, refs);
 			putNewChanges(html, repo, comparison, from.commit);
 		}
 		html.put(`</main>`);
@@ -769,7 +783,7 @@ private:
 		GitQuery query = startBlame(repo, target.commit, path);
 		string render()
 		{
-			putBlame(html, repo, query, content);
+			putBlame(html, linkerOf(repo), repo, query, content);
 			html.put(`</div></main>`);
 			return html.data;
 		}
@@ -920,8 +934,9 @@ private:
 				html.putf!` &middot; <a href="%s?tag=%s">Create release</a>`(
 					pageUrl(repo, "releases/new"), encodeUrl(item.path));
 		}
-		putRefs(html, repo, refs, Ref.Kind.branch, "Branches");
-		putRefs(html, repo, refs, Ref.Kind.tag, "Tags", &putLinks);
+		Linker linker = linkerOf(repo);
+		putRefs(html, linker, repo, refs, Ref.Kind.branch, "Branches");
+		putRefs(html, linker, repo, refs, Ref.Kind.tag, "Tags", &putLinks);
 		html.put(`</main>`);
 		replyPage(req, viewer, repo.name ~ " branches and tags", html, HTTPStatus.ok,
 			feedLink(pageUrl(repo, "tags.atom"), "Tags"));

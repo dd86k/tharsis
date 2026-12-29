@@ -74,12 +74,13 @@ HTTPServer createServer(RepositoryStore store, Storage storage, AccountStore acc
 	Protections protections;
 	ReleaseStore releases;
 	ReleasePages releasePages;
+	References references;
 	if (accounts)
 	{
 		protections = new Protections(storage, accounts, data);
 		pulls = new PullStore(storage, accounts);
 		IssueStore issues = new IssueStore(storage, accounts);
-		References references = new References(accounts, issues, pulls);
+		references = new References(accounts, issues, pulls);
 		sync = new PullSync(pulls, finder, locks);
 		pushes = new Pushes(accounts, finder, pulls, sync, protections);
 		new AccountPages(accounts, store, locks, sshUrl.isNull == false).addRoutes(server);
@@ -103,7 +104,7 @@ HTTPServer createServer(RepositoryStore store, Storage storage, AccountStore acc
 		addStatic(server, "/about", HOME, HTML);
 	}
 	new Forge(store, accounts, finder, locks, copies, pulls, sync, pushes, protections, limits, releases,
-		releasePages, pushLimit, sshUrl).addRoutes(server);
+		releasePages, references, pushLimit, sshUrl).addRoutes(server);
 	return server;
 }
 
